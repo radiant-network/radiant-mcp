@@ -247,7 +247,8 @@ async def prioritize_snv(
             Useful fields, any data type: symbol, vep_impact
             (HIGH/MODERATE/LOW/MODIFIER), consequence, clinvar (Pathogenic,
             Likely_pathogenic, ...), gnomad_v3_af, germline_pf_wgs, filter,
-            hpo_gene_panel, omim_gene_panel, tenant_gene_panel, cadd_phred,
+            hpo_gene_panel, omim_gene_panel, tenant_gene_panel (panel codes,
+            from ``gene_info``), cadd_phred,
             revel_score, spliceai_ds, cmc_tier, ad_ratio. Germline only (a somatic call
             rejects them): zygosity (HET/HOM/HEM), transmission_mode,
             parental_origin, exomiser_acmg_classification (pathogenic,
@@ -307,7 +308,7 @@ async def case_cnv(
             (GAIN, LOSS, CNLOH, GAINLOH), symbol (genes overlapped; ``in``
             matches any), chromosome, start, end, length, cn, filter (PASS),
             quality, nb_genes, cytoband, hpo_gene_panel, omim_gene_panel,
-            tenant_gene_panel.
+            tenant_gene_panel (panel codes, from ``gene_info``).
         sort: List of ``{"field", "order"}``, e.g. ``[{"field": "length"}]``;
             an unsortable field is rejected with the list of sortable ones.
         limit: Max occurrences returned (1–100, default 20).

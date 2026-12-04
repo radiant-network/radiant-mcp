@@ -83,3 +83,11 @@ def test_genes_resolve_in_one_search_by_symbol_or_ensembl_id(fake_api):
     assert {name: g and g["symbol"] for name, g in found.items()} == {
         "tp53": "TP53", "ENSG00000012048": "BRCA1", "P53": None}  # no alias: P53 is unknown
     assert len([c for c in fake_api.calls if c[1] == "gene_search"]) == 1
+
+
+def test_gene_info_gives_each_tenant_panel_its_code_and_name(fake_api, fake_sql, run):
+    # The occurrence tools filter tenant_gene_panel on the code: the name alone would match nothing.
+    echo_gene_search(fake_api)
+    fake_sql.on("gene_panel_mv", [{"code": "EPILEP", "name": "Epilepsy"}])
+    result = run(gene_info("SCN1A", tenant="demo"))
+    assert result["data"]["tenant_gene_panels"] == [{"code": "EPILEP", "name": "Epilepsy"}]

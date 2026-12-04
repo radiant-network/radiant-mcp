@@ -234,7 +234,8 @@ imaging sessions and vital status.
 What is known about a gene, independently of any patient: OMIM conditions and
 their inheritance, associated HPO phenotypes, Orphanet disorders, membership
 of the DDD and COSMIC cancer gene lists, the tenant's own gene panels that
-contain it, and the gnomAD constraint scores (pLI, LOEUF) of its 10
+contain it (code and name; the gene panel filter of the variant tools takes
+the code), and the gnomAD constraint scores (pLI, LOEUF) of its 10
 transcripts with the highest pLI. Long lists are cut (100 HPO terms, 50 OMIM
 conditions, 50 Orphanet disorders) and the answer says so.
 

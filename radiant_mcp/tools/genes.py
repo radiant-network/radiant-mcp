@@ -78,7 +78,7 @@ def _gene_info(api: RadiantApi, token: str, gene: str, tenant: str | None) -> To
     if "cosmic" in rows:
         result["cosmic_panels"] = [r["panel"] for r in rows["cosmic"]]
     if "tenant_panels" in rows:
-        result["tenant_gene_panels"] = [r["panel"] for r in rows["tenant_panels"]]
+        result["tenant_gene_panels"] = [{"code": r["code"], "name": r["name"]} for r in rows["tenant_panels"]]
     if "constraint" in rows:
         result["gnomad_constraint"] = rows["constraint"]
     cut = Truncation(reason="; ".join(cut_lists.values()) + ".", lists=list(cut_lists)) if cut_lists else None
@@ -112,9 +112,10 @@ async def gene_info(symbol: str, tenant: str | None = None) -> ToolResult:
     ``hpo_terms`` (the HPO phenotypes associated with the gene, with their
     count), ``orphanet_disorders``, ``ddd_panels``, ``cosmic_panels`` (cancer
     gene census membership), ``tenant_gene_panels`` (the tenant's own panels
-    that contain the gene) and ``gnomad_constraint`` (pLI and LOEUF per
-    transcript, highest pLI first). Sections that fail are listed in
-    ``warnings``.
+    that contain the gene, each with its ``code`` and ``name``, null when
+    unknown: filter ``tenant_gene_panel`` on the code) and
+    ``gnomad_constraint`` (pLI and LOEUF per transcript, highest pLI first).
+    Sections that fail are listed in ``warnings``.
 
     Args:
         symbol: Official HGNC symbol (case-insensitive) or Ensembl gene id (e.g.
