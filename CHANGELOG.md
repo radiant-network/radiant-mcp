@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/radiant-network/radiant-mcp/compare/v1.2.0...v1.2.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **docker:** RAD-594 rebuild the image for the openssl cves ([#91](https://github.com/radiant-network/radiant-mcp/issues/91)) ([302b5b4](https://github.com/radiant-network/radiant-mcp/commit/302b5b4433400a2dbae8306467b0219f78d15451))
+
 ## [1.2.0](https://github.com/radiant-network/radiant-mcp/compare/v1.1.1...v1.2.0) (2026-11-30)
 
 
