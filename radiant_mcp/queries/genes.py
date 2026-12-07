@@ -26,8 +26,10 @@ def gene_queries(gene: str, ensembl_gene_id: str | None, tenant: str) -> dict[st
         f"WHERE symbol = {p(gene)} ORDER BY panel LIMIT {p(LIST_LIMITS['orphanet'] + 1)}"))
     add("ddd", lambda p: f"SELECT panel FROM {shared}.ddd_gene_panel WHERE symbol = {p(gene)} ORDER BY panel")
     add("cosmic", lambda p: f"SELECT panel FROM {shared}.cosmic_gene_panel WHERE symbol = {p(gene)} ORDER BY panel")
+    # gene_panel_mv holds panel codes. LEFT JOIN: a value no panel has as code (an MV not refreshed yet) keeps its row.
     add("tenant_panels", lambda p: (
-        f"SELECT DISTINCT panel FROM {tenant_db}.gene_panel_mv WHERE symbol = {p(gene)} ORDER BY panel"))
+        f"SELECT DISTINCT m.panel AS code, pn.name_en AS name FROM {tenant_db}.gene_panel_mv m "
+        f"LEFT JOIN {tenant_db}.panel pn ON pn.code = m.panel WHERE m.symbol = {p(gene)} ORDER BY code"))
     if ensembl_gene_id:
         # gnomAD constraint is per transcript: the gene's transcripts come from
         # the Ensembl exon table (keyed by gene_id); versions are ignored.
