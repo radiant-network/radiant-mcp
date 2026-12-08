@@ -27,7 +27,7 @@ def venn_query(tenant_db: str, members: list[tuple[str, dict]], rare_only: bool,
         conditions = ["v.locus_id = o.locus_id",
                       f"v.part IN ({p.list(sorted({k['variant_part'] for _, k in members}))})"]
         if rare_only:
-            conditions.append(f"(v.gnomad_v3_af IS NULL OR v.gnomad_v3_af < {p(_rules.RARE_MAX_AF)})")
+            conditions.append(f"(v.gnomad_af IS NULL OR v.gnomad_af < {p(_rules.RARE_MAX_AF)})")
         if vep_impact:
             conditions.append(f"v.vep_impact IN ({p.list(vep_impact)})")
         semi = f" LEFT SEMI JOIN {tenant_db}.snv__variant_partitioned v ON {' AND '.join(conditions)}"
@@ -68,7 +68,7 @@ def oncoprint_query(tenant: str, data_type: str, genes: list[str], max_gnomad_af
         rare = ""
         if max_gnomad_af is not None:
             rare = (f" JOIN {tenant_db}.snv__variant sv ON sv.locus_id = o.locus_id"
-                    f" AND (sv.gnomad_v3_af IS NULL OR sv.gnomad_v3_af < {p(max_gnomad_af)})")
+                    f" AND (sv.gnomad_af IS NULL OR sv.gnomad_af < {p(max_gnomad_af)})")
         somatic = data_types.is_somatic(data_type)
         table = "somatic__snv__occurrence" if somatic else "germline__snv__occurrence"
         seq = "tumor_seq_id" if somatic else "seq_id"

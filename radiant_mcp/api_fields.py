@@ -35,6 +35,7 @@ PATIENT_SORT_FIELDS = (
 )
 
 # Occurrence list endpoints of the case variants tab, per field list.
+# The SNV lists hold gnomad_af and its alias gnomad_v3_af.
 GERMLINE_SNV_SORT_FIELDS = (
     "aa_change", "ad_alt", "ad_ratio", "ad_total", "chromosome", "clinvar", "cmc_sample_mutated",
     "cmc_sample_ratio", "cmc_tier", "end", "exomiser_acmg_classification", "exomiser_acmg_evidence",
@@ -48,8 +49,8 @@ GERMLINE_SNV_SORT_FIELDS = (
     "germline_pf_wgs_affected", "germline_pf_wgs_not_affected", "germline_pf_wxs",
     "germline_pf_wxs_affected", "germline_pf_wxs_not_affected", "germline_pn_wgs",
     "germline_pn_wgs_affected", "germline_pn_wgs_not_affected", "germline_pn_wxs",
-    "germline_pn_wxs_affected", "germline_pn_wxs_not_affected", "gnomad_v3_af", "hgvsg", "info_qd",
-    "is_canonical", "is_mane_plus", "is_mane_select", "locus_id", "max_impact_score",
+    "germline_pn_wxs_affected", "germline_pn_wxs_not_affected", "gnomad_af", "gnomad_v3_af", "hgvsg",
+    "info_qd", "is_canonical", "is_mane_plus", "is_mane_select", "locus_id", "max_impact_score",
     "omim_inheritance_code", "picked_consequences", "rsnumber", "somatic_af_tn_wgs", "somatic_af_tn_wxs",
     "somatic_af_to_wgs", "somatic_af_to_wxs", "somatic_hom_tn_wgs", "somatic_hom_tn_wxs",
     "somatic_hom_to_wgs", "somatic_hom_to_wxs", "somatic_pc_tn_wgs", "somatic_pc_tn_wxs",
@@ -70,8 +71,8 @@ SOMATIC_SNV_SORT_FIELDS = (
     "germline_pf_wgs_not_affected", "germline_pf_wxs", "germline_pf_wxs_affected",
     "germline_pf_wxs_not_affected", "germline_pn_wgs", "germline_pn_wgs_affected",
     "germline_pn_wgs_not_affected", "germline_pn_wxs", "germline_pn_wxs_affected",
-    "germline_pn_wxs_not_affected", "gnomad_v3_af", "hgvsg", "info_qd", "is_canonical", "is_mane_plus",
-    "is_mane_select", "omim_inheritance_code", "picked_consequences", "rsnumber", "somatic_af_tn_wgs",
+    "germline_pn_wxs_not_affected", "gnomad_af", "gnomad_v3_af", "hgvsg", "info_qd", "is_canonical",
+    "is_mane_plus", "is_mane_select", "omim_inheritance_code", "picked_consequences", "rsnumber", "somatic_af_tn_wgs",
     "somatic_af_tn_wxs", "somatic_af_to_wgs", "somatic_af_to_wxs", "somatic_hom_tn_wgs",
     "somatic_hom_tn_wxs", "somatic_hom_to_wgs", "somatic_hom_to_wxs", "somatic_pc_tn_wgs",
     "somatic_pc_tn_wxs", "somatic_pc_to_wgs", "somatic_pc_to_wxs", "somatic_pf_tn_wgs", "somatic_pf_tn_wxs",

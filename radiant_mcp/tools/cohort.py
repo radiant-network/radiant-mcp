@@ -175,7 +175,7 @@ async def cohort_carriers(
             germline variants); somatic_cnv comes from the tumor-only CNV calling.
         vep_impact: SNV only, e.g. ["HIGH", "MODERATE"].
         clinvar: SNV only, e.g. ["Pathogenic", "Likely_pathogenic"] (any of them).
-        max_gnomad_af: SNV only; keeps variants with gnomAD v3 AF below it OR
+        max_gnomad_af: SNV only; keeps variants with gnomAD AF below it OR
             absent from gnomAD (e.g. 0.01).
         zygosity: SNV only, e.g. ["HOM"] (tumor zygosity for somatic).
         cnv_types: CNV only, among LOSS, GAIN, CNLOH, GAINLOH (default all).
@@ -222,7 +222,7 @@ async def genotype_phenotype(
             germline variants); somatic_cnv comes from the tumor-only CNV calling.
         vep_impact: SNV only, e.g. ["HIGH", "MODERATE"].
         clinvar: SNV only, e.g. ["Pathogenic", "Likely_pathogenic"] (any of them).
-        max_gnomad_af: SNV only; keeps variants with gnomAD v3 AF below it OR
+        max_gnomad_af: SNV only; keeps variants with gnomAD AF below it OR
             absent from gnomAD (e.g. 0.01).
         zygosity: SNV only, e.g. ["HOM"] (tumor zygosity for somatic).
         cnv_types: CNV only, among LOSS, GAIN, CNLOH, GAINLOH (default all).

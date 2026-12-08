@@ -88,7 +88,7 @@ async def family_venn(case_id: int, rare_only: bool = False, vep_impact: list[st
 
     Args:
         case_id: Numeric Radiant case ID (germline, with at least one parent sequenced).
-        rare_only: Count only rare variants (gnomAD v3 AF < 1 % or absent).
+        rare_only: Count only rare variants (gnomAD AF < 1 % or absent).
         vep_impact: Count only these impacts, e.g. ["HIGH", "MODERATE"].
         tenant: Tenant code (auto-resolved when the user has only one).
     """

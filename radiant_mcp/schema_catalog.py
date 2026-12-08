@@ -125,7 +125,7 @@ SNV_VARIANT = Table(
         "variant_class": "variant class", "vep_impact": "VEP impact", "impact_score": "impact rank",
         "consequences": "consequences (array)", "is_mane_select": "MANE Select transcript",
         "rsnumber": "dbSNP id", "clinvar_interpretation": "ClinVar classifications (array)",
-        "omim_inheritance_code": "OMIM inheritance (array)", "gnomad_v3_af": "gnomAD v3 AF, NULL when absent",
+        "omim_inheritance_code": "OMIM inheritance (array)", "gnomad_af": "gnomAD AF, NULL when absent",
         "cmc_tier": "COSMIC CMC tier",
     },
     keys="part, locus_id",
@@ -252,7 +252,7 @@ SNV_VARIANT_FREQUENCIES = Table(
     "Frequency columns of the variant catalog (same partition rule as in germline_snv: one copy per "
     "variant_part, always filter on part).",
     {
-        "locus_id": "variant id", "gnomad_v3_af": "gnomAD v3 AF, NULL when absent", "topmed_af": "TOPMed AF",
+        "locus_id": "variant id", "gnomad_af": "gnomAD AF, NULL when absent", "topmed_af": "TOPMed AF",
         "tg_af": "1000 Genomes AF", "germline_pc_wgs": "tenant carriers (WGS)",
         "germline_pn_wgs": "tenant sequenced patients (WGS)", "germline_pf_wgs": "tenant carrier frequency (WGS)",
         "germline_af_wgs": "approximate allele frequency (WGS)", "germline_hom_wgs": "HOM/HEM carriers (WGS)",
@@ -321,19 +321,19 @@ TOPICS: dict[str, Topic] = {
             "Join the catalog with `v.locus_id = o.locus_id AND v.part = <variant_part>`.",
             "The parents' genotypes are already on the proband's row (father_zygosity, mother_zygosity): "
             "no need to query the parents' occurrences for a trio.",
-            "gnomad_v3_af is NULL for a variant absent from gnomAD: write "
-            "`(v.gnomad_v3_af IS NULL OR v.gnomad_v3_af < 0.01)` for rare variants.",
+            "gnomad_af is NULL for a variant absent from gnomAD: write "
+            "`(v.gnomad_af IS NULL OR v.gnomad_af < 0.01)` for rare variants.",
             "Enum values are case-sensitive: use the stored values listed below.",
             ARRAY_RULE,
         ),
         queries=(
             ("Rare pathogenic or de novo candidates of one sequencing",
-             "SELECT o.locus_id, v.symbol, v.hgvsg, v.gnomad_v3_af, v.clinvar_interpretation, o.zygosity,\n"
+             "SELECT o.locus_id, v.symbol, v.hgvsg, v.gnomad_af, v.clinvar_interpretation, o.zygosity,\n"
              "       o.father_zygosity, o.mother_zygosity, o.transmission_mode, o.exomiser_acmg_classification\n"
              "FROM <tenant>_tenant.germline__snv__occurrence o\n"
              "JOIN <tenant>_tenant.snv__variant_partitioned v ON v.locus_id = o.locus_id AND v.part = <variant_part>\n"
              "WHERE o.seq_id = <seq_id> AND o.task_id = <task_id> AND o.part = <part>\n"
-             "  AND (v.gnomad_v3_af IS NULL OR v.gnomad_v3_af < 0.01)\n"
+             "  AND (v.gnomad_af IS NULL OR v.gnomad_af < 0.01)\n"
              "  AND (array_contains(v.clinvar_interpretation, 'Pathogenic')\n"
              "       OR o.transmission_mode = 'autosomal_dominant_de_novo')\n"
              "LIMIT 100;"),
@@ -343,7 +343,7 @@ TOPICS: dict[str, Topic] = {
              "JOIN <tenant>_tenant.snv__variant_partitioned v ON v.locus_id = o.locus_id AND v.part = <variant_part>,\n"
              "     unnest(v.consequences) AS c(consequence)\n"
              "WHERE o.seq_id = <seq_id> AND o.task_id = <task_id> AND o.part = <part>\n"
-             "  AND (v.gnomad_v3_af IS NULL OR v.gnomad_v3_af < 0.01)\n"
+             "  AND (v.gnomad_af IS NULL OR v.gnomad_af < 0.01)\n"
              "GROUP BY c.consequence ORDER BY n DESC;"),
             ("SNV counts shared by a trio (Venn regions)",
              "WITH occ AS (\n"
@@ -435,7 +435,7 @@ TOPICS: dict[str, Topic] = {
         ),
         queries=(
             ("Tenant and gnomAD frequencies of variants",
-             "SELECT locus_id, gnomad_v3_af, germline_pc_wgs, germline_pn_wgs, germline_pf_wgs\n"
+             "SELECT locus_id, gnomad_af, germline_pc_wgs, germline_pn_wgs, germline_pf_wgs\n"
              "FROM <tenant>_tenant.snv__variant_partitioned\n"
              "WHERE part = <variant_part> AND locus_id IN (<locus_id>, <locus_id>);"),
         ),
