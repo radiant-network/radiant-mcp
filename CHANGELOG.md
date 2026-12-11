@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.0](https://github.com/radiant-network/radiant-mcp/compare/v1.2.0...v1.3.0) (2026-12-11)
+
+
+### Features
+
+* **genes:** RAD-490 return the code and name of each tenant panel in gene_info ([#93](https://github.com/radiant-network/radiant-mcp/issues/93)) ([fa2861f](https://github.com/radiant-network/radiant-mcp/commit/fa2861ff9c4f53383c8f6c0b5fde0838c7aaff95))
+* **mcp:** RAD-620 rename the gnomad field to gnomad_af ([#94](https://github.com/radiant-network/radiant-mcp/issues/94)) ([43450af](https://github.com/radiant-network/radiant-mcp/commit/43450afb35ecdf1f1a6eddc8da484ab44f6908b5))
+
+
+### Bug Fixes
+
+* **docker:** RAD-594 rebuild the image for the openssl cves ([#91](https://github.com/radiant-network/radiant-mcp/issues/91)) ([302b5b4](https://github.com/radiant-network/radiant-mcp/commit/302b5b4433400a2dbae8306467b0219f78d15451))
+
 ## [1.2.0](https://github.com/radiant-network/radiant-mcp/compare/v1.1.1...v1.2.0) (2026-11-30)
 
 
