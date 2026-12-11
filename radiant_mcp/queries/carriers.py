@@ -51,7 +51,7 @@ def carriers_cte(p: _sql.Params, tenant: str, criteria: Criteria) -> str:
             where.append(f"arrays_overlap(sv.clinvar_interpretation, [{p.list(criteria.clinvar)}])"
                          f" AND (sv.symbol = {p(criteria.gene)} OR g.impact_rank IN ({p.list(ranks)}))")
         if criteria.max_gnomad_af is not None:
-            where.append(f"(sv.gnomad_v3_af IS NULL OR sv.gnomad_v3_af < {p(criteria.max_gnomad_af)})")
+            where.append(f"(sv.gnomad_af IS NULL OR sv.gnomad_af < {p(criteria.max_gnomad_af)})")
         variant_filter = (" WHERE " + " AND ".join(where)) if where else ""
         if criteria.is_somatic:
             occurrence, seq_column, zygosity_column = "somatic__snv__occurrence", "tumor_seq_id", "tumor_zygosity"

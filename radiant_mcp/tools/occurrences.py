@@ -246,7 +246,7 @@ async def prioritize_snv(
             Shorthand: ``{"field": value_or_list}``.
             Useful fields, any data type: symbol, vep_impact
             (HIGH/MODERATE/LOW/MODIFIER), consequence, clinvar (Pathogenic,
-            Likely_pathogenic, ...), gnomad_v3_af, germline_pf_wgs, filter,
+            Likely_pathogenic, ...), gnomad_af, germline_pf_wgs, filter,
             hpo_gene_panel, omim_gene_panel, tenant_gene_panel (panel codes,
             from ``gene_info``), cadd_phred,
             revel_score, spliceai_ds, cmc_tier, ad_ratio. Germline only (a somatic call
@@ -255,7 +255,7 @@ async def prioritize_snv(
             likely_pathogenic, uncertain_significance, ...),
             exomiser_gene_combined_score, genotype_quality, has_comphet.
             Somatic only: hotspot. Values of enum fields are matched case-insensitively.
-            Numeric comparisons drop NULLs: ``gnomad_v3_af < 0.01`` excludes
+            Numeric comparisons drop NULLs: ``gnomad_af < 0.01`` excludes
             variants absent from gnomAD (their AF is NULL); filter on the
             internal frequency or sort instead when they matter.
         sort: List of ``{"field", "order"}`` (``desc`` by default), e.g.

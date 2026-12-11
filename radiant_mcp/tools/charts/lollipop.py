@@ -87,7 +87,7 @@ async def lollipop(
             calls are mostly germline variants).
         vep_impact: e.g. ["HIGH", "MODERATE"].
         clinvar: e.g. ["Pathogenic", "Likely_pathogenic"] (any of them).
-        max_gnomad_af: Keeps variants with gnomAD v3 AF below it OR absent from
+        max_gnomad_af: Keeps variants with gnomAD AF below it OR absent from
             gnomAD (e.g. 0.01).
         zygosity: e.g. ["HOM"] (tumor zygosity for somatic).
         tenant: Tenant code (auto-resolved when the user has only one).

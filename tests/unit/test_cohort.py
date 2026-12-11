@@ -63,7 +63,7 @@ def test_carriers(fake_api, fake_sql, run):
     }
     for sql, values in fake_sql.queries:
         assert bound_value(sql, values, "WHERE cf.symbol = ") == "SCN1A"
-        assert "sv.gnomad_v3_af IS NULL OR sv.gnomad_v3_af < " in sql
+        assert "sv.gnomad_af IS NULL OR sv.gnomad_af < " in sql
 
 
 def test_carriers_unknown_gene(fake_api, fake_sql, run):

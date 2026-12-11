@@ -85,7 +85,7 @@ compute their own answers, and follow these rules:
   counts the cases where the proband carries the variant, or those where any
   member does.
 
-**Common words.** *Rare* means a gnomAD v3 frequency below 1 %, or absent
+**Common words.** *Rare* means a gnomAD frequency below 1 %, or absent
 from gnomAD. In the second-hit search, *P/LP* (pathogenic or likely
 pathogenic) means classified so by ClinVar, by Exomiser, or by a geneticist
 in a portal interpretation. Elsewhere, a ClinVar filter means the ClinVar

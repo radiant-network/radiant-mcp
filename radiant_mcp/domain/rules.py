@@ -7,7 +7,7 @@ output. Every stored value used here is checked against ``enums.ENUMS`` by
 the unit tests.
 """
 
-# A variant is rare when gnomAD v3 has it below this allele frequency, or not at all.
+# A variant is rare when gnomAD has it below this allele frequency, or not at all.
 RARE_MAX_AF = 0.01
 
 # Impacts that make a rare SNV a candidate on their own.
@@ -98,4 +98,4 @@ PLP_DEFINITION = (
     "It counts for a gene when that gene is the variant's picked gene, or the variant's impact there is at "
     "least LOW: a variant pathogenic for one gene and only intronic in an overlapping one is not P/LP for it."
 )
-RARE_DEFINITION = f"rare = gnomAD v3 AF < {RARE_MAX_AF:g} or absent from gnomAD."
+RARE_DEFINITION = f"rare = gnomAD AF < {RARE_MAX_AF:g} or absent from gnomAD."

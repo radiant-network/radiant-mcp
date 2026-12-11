@@ -60,7 +60,7 @@ def test_sort_defaults_to_desc_and_rejects_unknown_orders():
 
 def test_prioritize_snv_sends_the_portal_query_and_links_each_row(fake_api, run):
     fake_api.on("occurrences", "count_germline_snv_occurrences", {"count": 57})
-    fake_api.on("occurrences", "list_germline_snv_occurrences", [{"locus_id": "42", "symbol": "SCN1A", "gnomad_v3_af": None}])
+    fake_api.on("occurrences", "list_germline_snv_occurrences", [{"locus_id": "42", "symbol": "SCN1A", "gnomad_af": None}])
 
     result = run(prioritize_snv(
         **KEY, tenant="radiant",

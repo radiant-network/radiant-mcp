@@ -48,7 +48,7 @@ def test_second_hit_germline(fake_api, fake_sql, run, monkeypatch):
     assert hit["portal_url"] == f"{PORTAL}/demo/case/entity/1?tab=variants&seq_id=10&task_id=20&variant_section=snv&selectedVariant=1001"
     assert hit["cnv_portal_url"].endswith("task_id=21&variant_section=cnv")
     assert [(p["locus_id"], p["partner_locus_id"]) for p in seq["compound_heterozygous"]] == [(1001, 1002)]
-    assert "rare = gnomAD v3 AF < 0.01" in result["data"]["rules"]
+    assert "rare = gnomAD AF < 0.01" in result["data"]["rules"]
     # AC 4: every occurrence table is filtered on the part of its key.
     for sql, values in fake_sql.queries:
         for alias in re.findall(r"\b(o|c)\.part = ", sql):
