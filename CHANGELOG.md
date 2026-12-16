@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0](https://github.com/radiant-network/radiant-mcp/compare/v1.2.0...v1.3.0) (2026-12-16)
+
+
+### Features
+
+* **genes:** RAD-490 return the code and name of each tenant panel in gene_info ([#93](https://github.com/radiant-network/radiant-mcp/issues/93)) ([fa2861f](https://github.com/radiant-network/radiant-mcp/commit/fa2861ff9c4f53383c8f6c0b5fde0838c7aaff95))
+* **mcp:** RAD-521 filter and sort cases on the study ([#99](https://github.com/radiant-network/radiant-mcp/issues/99)) ([5e10f58](https://github.com/radiant-network/radiant-mcp/commit/5e10f58de66c2ac740062a4f5de4b794ac3a9f10))
+* **mcp:** RAD-620 rename the gnomad field to gnomad_af ([#94](https://github.com/radiant-network/radiant-mcp/issues/94)) ([43450af](https://github.com/radiant-network/radiant-mcp/commit/43450afb35ecdf1f1a6eddc8da484ab44f6908b5))
+
+
+### Bug Fixes
+
+* **api-fields:** RAD-652 remove the gnomad_v3_af alias ([#96](https://github.com/radiant-network/radiant-mcp/issues/96)) ([d80c624](https://github.com/radiant-network/radiant-mcp/commit/d80c6240962a111d314ae27ea9df717c54a929b1))
+* **docker:** RAD-594 rebuild the image for the openssl cves ([#91](https://github.com/radiant-network/radiant-mcp/issues/91)) ([302b5b4](https://github.com/radiant-network/radiant-mcp/commit/302b5b4433400a2dbae8306467b0219f78d15451))
+* **occurrences:** RAD-661 state that population frequency filters read no value as 0 ([#97](https://github.com/radiant-network/radiant-mcp/issues/97)) ([5369a52](https://github.com/radiant-network/radiant-mcp/commit/5369a526696c9cd93d9a12fcab76838b1a47bb4f))
+
 ## [1.2.0](https://github.com/radiant-network/radiant-mcp/compare/v1.1.1...v1.2.0) (2026-11-30)
 
 
