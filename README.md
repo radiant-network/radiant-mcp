@@ -209,7 +209,7 @@ variant they return carries a `portal_url` when `RADIANT_PORTAL_URL` is set:
 
 | Tool | Description |
 |------|-------------|
-| `search_cases` | Find cases by exact-match filters (status, type, panel, project, MRN, patient id, ...) and/or a free-text identifier prefix (resolved through the cases autocomplete endpoint). Returns case summaries and total count |
+| `search_cases` | Find cases by exact-match filters (status, type, panel, study, MRN, patient id, ...) and/or a free-text identifier prefix (resolved through the cases autocomplete endpoint). Returns case summaries and total count |
 | `get_case_context` | Full clinical context of a case: metadata, patients with phenotypes, tasks, sequencing experiments, and the `(case_id, seq_id, task_id, data_type)` keys needed to query its variant occurrences. `tenant` is optional and auto-resolved when the user belongs to a single tenant |
 | `list_tenants` | Tenants the authenticated user belongs to (codes to pass as `tenant`) |
 | `search_patients` | Find patients of the portal's patient list by identifier or name prefix and/or clinical filters (diagnosis, vital status, treatments, ...) |

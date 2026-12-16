@@ -13,15 +13,15 @@ CASE_FILTER_FIELDS = (
     "analysis_catalog_code", "assignee_id", "case_category_code", "case_group", "case_id", "case_type", "created_on",
     "diagnosis_lab_code", "mrn", "ordering_organization_code", "organization_code", "panel_code",
     "patient_id", "prescriber", "primary_condition_id", "primary_condition_name", "priority_code",
-    "proband_life_status_code", "proband_submitter_sample_ids", "project_code", "project_name", "run_name",
-    "sequencing_experiment_id", "status_code", "submitter_case_id", "submitter_patient_id", "updated_on",
+    "proband_life_status_code", "proband_submitter_sample_ids", "run_name", "sequencing_experiment_id",
+    "status_code", "study_code", "study_name", "submitter_case_id", "submitter_patient_id", "updated_on",
 )
 CASE_SORT_FIELDS = (
     "analysis_catalog_code", "case_category_code", "case_id", "case_type", "created_on",
     "diagnosis_lab_code", "ordering_organization_code", "organization_code", "panel_code", "panel_name",
     "prescriber", "primary_condition_id", "primary_condition_name", "priority_code", "proband_first_name",
-    "proband_id", "proband_jhn", "proband_last_name", "proband_life_status_code", "project_code",
-    "project_name", "status_code", "submitter_proband_id", "updated_on",
+    "proband_id", "proband_jhn", "proband_last_name", "proband_life_status_code", "status_code",
+    "study_code", "study_name", "submitter_proband_id", "updated_on",
 )
 
 # POST /{tenant}/patients/search (PcxPatientListFields)

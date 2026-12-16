@@ -19,7 +19,7 @@ TENANT (critical):
 - Name the tenant in the heading of the clinical summary (e.g. "Case 1131 — tenant pragmatiq"). Call get_case_context again whenever the conversation moves to another case.
 
 WHAT get_case_context RETURNS in `data` (use these fields, do not look them up elsewhere):
-- case: case_type (germline/somatic), status, priority, analysis, panel, primary condition (MONDO), diagnosis hypothesis, project, organizations, prescriber, note, portal_url.
+- case: case_type (germline/somatic), status, priority, analysis, panel, primary condition (MONDO), diagnosis hypothesis, study (a case may have none), organizations, prescriber, note, portal_url.
 - case.members[]: one per patient — relationship_to_proband, sex, affected status, life status, observed and non-observed HPO phenotypes, family history, exams, consanguinity, submitter_patient_id, portal_url (the patient page, when visible). THE phenotype source.
 - case.sequencing_experiments[]: seq_id, relationship_to_proband, sample submitter id, experimental strategy (WGS/WXS), has_variants, occurrence_tasks.
 - occurrence_keys[]: {case_id, seq_id, task_id, data_type, portal_url, part, variant_part, imported}. A key with imported: false is a re-analysis not loaded yet: use the other key of the same sequencing and data type. data_type ∈ germline_snv, germline_cnv, somatic_snv_tn, somatic_snv_to, somatic_cnv. Pass (case_id, seq_id, task_id, data_type) of the RIGHT key to prioritize_snv / case_cnv / variant_details. The SNV task and the CNV task of one sequencing are usually DIFFERENT: always take each key from its own entry.

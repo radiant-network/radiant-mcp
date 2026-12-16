@@ -160,9 +160,9 @@ def test_search_cases_filters_on_the_case_type(fake_api, run):
 
 
 def test_search_cases_rejects_a_retired_field(fake_api, run):
-    result = run(search_cases(filters={"resolution_status_code": "solved"}, tenant="t"))
-    assert "Unknown filter field" in result["error"]["message"] and "project_name" in result["error"]["details"]["allowed"]
-    assert "Unknown sort field" in run(search_cases(query="1", sort_by="resolution_status_code", tenant="t"))["error"]["message"]
+    result = run(search_cases(filters={"project_code": "N1"}, tenant="t"))
+    assert "Unknown filter field" in result["error"]["message"] and "study_name" in result["error"]["details"]["allowed"]
+    assert "Unknown sort field" in run(search_cases(query="1", sort_by="project_code", tenant="t"))["error"]["message"]
     assert fake_api.calls == []
 
 
