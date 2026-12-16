@@ -145,8 +145,9 @@ async def get_case_context(case_id: int, tenant: str | None = None) -> ToolResul
     the most interesting variant for case 1234?"). It returns, in one call:
 
     - ``case``: metadata (type germline/somatic, status, category, analysis,
-      gene panel, primary condition, diagnosis hypothesis, priority, project,
-      ordering organization, lab, prescriber, note), the ``members``
+      gene panel, primary condition, diagnosis hypothesis, priority, study
+      (absent when the case has none), ordering organization, lab,
+      prescriber, note), the ``members``
       (patients: relationship to proband, sex, affected status, observed and
       non-observed HPO phenotypes, family history, exams, ethnicities,
       consanguinity), the ``tasks`` and the ``sequencing_experiments``.
@@ -196,9 +197,10 @@ async def search_cases(
     Returns ``count`` (total matches; with ``query``, the distinct cases
     found, replaced by ``count_at_least``, a lower bound, when some were not
     returned and ``truncated`` is set), ``cases`` (one summary per case:
-    case_id, case_type, status, priority, panel, primary condition, project,
-    proband identifiers, has_variants, ``portal_url``, ...) and, for a
-    ``query``, the raw ``autocomplete_matches``.
+    case_id, case_type, status, priority, panel, primary condition, study
+    (absent when the case has none), proband identifiers, has_variants,
+    ``portal_url``, ...) and, for a ``query``, the raw
+    ``autocomplete_matches``.
 
     Args:
         filters: Mapping of field → value or list of values. Several fields are
@@ -213,7 +215,7 @@ async def search_cases(
             or none recorded, ``somatic``; for every germline case, filter on
             both ``germline`` and ``germline_family``),
             status_code, priority_code, case_category_code,
-            analysis_catalog_code, panel_code, project_code, project_name,
+            analysis_catalog_code, panel_code, study_code, study_name,
             case_group, primary_condition_id, primary_condition_name,
             prescriber, ordering_organization_code, diagnosis_lab_code,
             organization_code, proband_life_status_code, created_on, updated_on.
@@ -231,8 +233,8 @@ async def search_cases(
             proband_id, submitter_proband_id, proband_first_name,
             proband_last_name, proband_jhn, proband_life_status_code,
             priority_code, status_code, case_type, case_category_code,
-            analysis_catalog_code, panel_code, panel_name, project_code,
-            project_name, primary_condition_id, primary_condition_name,
+            analysis_catalog_code, panel_code, panel_name, study_code,
+            study_name, primary_condition_id, primary_condition_name,
             prescriber, ordering_organization_code, organization_code,
             diagnosis_lab_code, created_on, updated_on. With ``query``, each
             identifier type is searched and sorted on its own and the lists are

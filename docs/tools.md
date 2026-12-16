@@ -105,7 +105,7 @@ number, sample id of the proband, run) or from criteria ("active prenatal
 cases", "cases on panel RGDI"). A run finds every case with a sequencing on it,
 whatever the member or the sample (normal or tumor). The case type tells a
 solo germline case (one member) from a family one. Returns a short summary
-of each case: type, status, priority, panel, main condition, project, proband.
+of each case: type, status, priority, panel, main condition, study (when it has one), proband.
 Up to 100 cases per answer; the total is given, or a lower bound when a search
 by identifier was cut.
 

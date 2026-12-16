@@ -187,8 +187,8 @@ def _mappings(etl: Path) -> dict[str, str]:
 def migration_tables(migrations: list[str]) -> dict[str, list[str]]:
     """PostgreSQL ``public`` table -> columns, after applying the migrations in order.
 
-    Follows CREATE TABLE and ALTER TABLE ... ADD / DROP / RENAME COLUMN, which
-    is all the portal migrations do to columns.
+    Follows CREATE TABLE, ALTER TABLE ... RENAME TO and ALTER TABLE ... ADD / DROP /
+    RENAME COLUMN, which is all the portal migrations do to tables and columns.
     """
     tables: dict[str, list[str]] = {}
     for text in migrations:
@@ -207,6 +207,9 @@ def migration_tables(migrations: list[str]) -> dict[str, list[str]]:
             alter = re.search(r"ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?(?:public\.)?(\w+)\s+(.*)$",
                               stmt, re.I | re.S)
             if not alter or alter.group(1) not in tables:
+                continue
+            if m := re.match(r"\s*RENAME\s+TO\s+\"?(\w+)", alter.group(2), re.I):
+                tables[m.group(1)] = tables.pop(alter.group(1))
                 continue
             cols = tables[alter.group(1)]
             for action in _top_level_split(alter.group(2)):
