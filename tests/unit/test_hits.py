@@ -8,6 +8,7 @@ from conftest import CNV_KEY, PORTAL, SNV_KEY, bound_value
 from radiant_mcp import sql as _sql
 from radiant_mcp.domain import rules
 from radiant_mcp.domain.criteria import build_criteria
+from radiant_mcp.domain.genes import Gene
 from radiant_mcp.enums import ENUMS
 from radiant_mcp.queries import carriers
 from radiant_mcp.queries import hits as hit_queries
@@ -248,7 +249,7 @@ def test_second_hit_finds_a_hemizygous_snv_inside_a_deletion(fake_api, fake_sql,
         "transmission_mode": "uniparental_disomy", "clinvar_interpretation": '["Pathogenic"]', "cnv_id": 7,
         "cnv_chromosome": "1", "cnv_start": 16033040, "cnv_end": 16057606, "cnv_cn": 1, "snv_inside_cnv": 1,
     }])
-    fake_sql.on("SELECT g.symbol AS gene, c.seq_id", lambda values: [
+    fake_sql.on("AS gene, cnv.seq_id", lambda values: [
         {"gene": "CLCNKB", "seq_id": 1033, "cnv_id": 8, "chromosome": "1", "start": 16037075, "end": 16057606, "cn": 1}
     ] if 1033 in values.values() else [])
 
@@ -321,12 +322,12 @@ def test_second_hit_reads_the_latest_task_of_a_rerun(fake_api, fake_sql, run, mo
 def test_second_hit_matches_every_gene_of_a_variant():
     for sql, _ in (hit_queries.snv_cnv_query("demo_tenant", SNV_KEY, CNV_KEY),
                         hit_queries.germline_plp_query("demo_tenant", SNV_KEY),
-                        hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, ["BRCA1"])):
+                        hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, [Gene("BRCA1")])):
         assert "JOIN radiant.snv__consequence_filter cf ON cf.locus_id = o.locus_id" in sql
         # The picked gene only decides whether a P/LP classification counts for a gene, never membership.
         assert not re.search(r"\bv\.symbol", sql.replace("cf.symbol = v.symbol", ""))
-    sql, params = hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, ["BRCA1"])
-    assert bound_value(sql, params.values, "cf.symbol IN (") == "BRCA1"
+    sql, params = hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, [Gene("BRCA1")])
+    assert bound_value(sql, params.values, "cf.symbol = ") == "BRCA1"
     assert bound_value(sql, params.values, "cf.vep_impact IN (") == "HIGH"
 
 
@@ -337,10 +338,10 @@ def test_a_plp_classification_counts_for_the_picked_gene_or_where_the_variant_ha
                    hit_queries.germline_plp_query("demo_tenant", SNV_KEY)):
         assert "cf.symbol = v.symbol OR cf.vep_impact IN (" in sql
     db = sqlite3.connect(":memory:")
-    db.execute("CREATE TABLE cf (gene, consequence, vep_impact)")
-    db.execute("CREATE TABLE v (symbol)")
-    db.execute("INSERT INTO v VALUES ('A')")  # pathogenic for A, its picked gene
-    db.executemany("INSERT INTO cf VALUES (?, ?, ?)", [
+    db.execute("CREATE TABLE cf (gene, hgnc_id, consequence, vep_impact)")
+    db.execute("CREATE TABLE v (symbol, hgnc_id)")
+    db.execute("INSERT INTO v VALUES ('A', NULL)")  # pathogenic for A, its picked gene
+    db.executemany("INSERT INTO cf VALUES (?, NULL, ?, ?)", [
         ("A", "stop_gained", "HIGH"),
         ("B", "intron_variant", "MODIFIER"),     # only intronic in the nested gene B
         ("C", "missense_variant", "MODERATE"),   # a real effect on the overlapping gene C
@@ -366,7 +367,7 @@ def test_a_variant_only_near_a_gene_is_not_a_hit_in_it():
     queries = [
         hit_queries.snv_cnv_query("demo_tenant", SNV_KEY, CNV_KEY),
         hit_queries.germline_plp_query("demo_tenant", SNV_KEY),
-        hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, ["TP53"]),
+        hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, [Gene("TP53")]),
         carriers.totals_query("demo", build_criteria("germline_snv", "TP53", None, None, None, None, None)),
     ]
     for sql, params in queries:
@@ -375,7 +376,7 @@ def test_a_variant_only_near_a_gene_is_not_a_hit_in_it():
 
 def test_a_low_impact_first_hit_is_still_looked_up_in_the_tumor():
     # A ClinVar P splice_region (LOW) first hit: its tumor call is fetched whatever the impact.
-    sql, params = hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, ["TP53"], ["3"])
+    sql, params = hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, [Gene("TP53")], ["3"])
     assert "OR o.locus_id IN (" in sql and 3 in params.values.values()
 
 
@@ -409,8 +410,8 @@ def test_a_null_gq_or_alt_depth_is_low_quality():
 def test_the_shown_impact_is_the_most_severe_on_the_reported_gene():
     # One row per variant and gene (the LIMIT counts variants), with the impact on that gene.
     for sql, _ in (hit_queries.snv_cnv_query("demo_tenant", SNV_KEY, CNV_KEY),
-                   hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, ["TP53"])):
-        assert "OVER (PARTITION BY o.locus_id, cf.symbol)" in sql and "AS vep_impact" in sql
+                   hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, [Gene("TP53")])):
+        assert "OVER (PARTITION BY o.locus_id, COALESCE(cf.hgnc_id, cf.symbol))" in sql and "AS vep_impact" in sql
         assert "v.vep_impact AS picked_vep_impact" in sql
 
 
@@ -443,3 +444,11 @@ def test_consequence_rows_without_a_gene_never_take_the_row_budget():
     key = {"seq_id": 1, "task_id": 2, "part": 3, "variant_part": 0}
     sql, _ = hit_queries.germline_plp_query("demo_tenant", key)
     assert "cf.symbol IS NOT NULL" in sql
+
+
+def test_family_deletions_follow_the_hgnc_id_of_the_hit():
+    # The hit shows the current symbol; the parent's CNV can hold the previous one.
+    sql, params = hit_queries.family_deletions_query("demo_tenant", CNV_KEY, [Gene("FIRRM", "HGNC:25565"), Gene("NOHGNC1")])
+    assert bound_value(sql, params.values, "(g.hgnc_id = ") == "HGNC:25565"
+    assert bound_value(sql, params.values, "g.hgnc_id IS NULL AND g.symbol = ") == "NOHGNC1"
+    assert "FIRRM" not in params.values.values()

@@ -17,6 +17,7 @@ from sqlglot.optimizer.qualify import qualify
 from radiant_mcp.api_fields import PATIENT_FILTER_FIELDS
 from radiant_mcp.domain.criteria import Criteria
 from radiant_mcp.domain.data_types import COHORT_DATA_TYPES
+from radiant_mcp.domain.genes import Gene
 from radiant_mcp.queries import carriers, charts, genes, hits, patients, sequencing
 from radiant_mcp.schema_catalog import SHARED_DB, TENANT_DB
 
@@ -24,18 +25,19 @@ TENANT = "t1"
 TENANT_SQL_DB = f"{TENANT}_tenant"
 SNV_KEY = {"seq_id": 10, "task_id": 20, "part": 5, "variant_part": 0, "data_type": "germline_snv"}
 CNV_KEY = {"seq_id": 10, "task_id": 21, "part": 5, "variant_part": 0, "data_type": "germline_cnv"}
-GENES = ["TP53", "BRCA1"]
+# One matched on its HGNC id, one on its symbol.
+GENES = [Gene("TP53", "HGNC:11998", "ENSG00000141510"), Gene("NOHGNC1")]
 
 
 def _criteria() -> list[Criteria]:
     out = []
     for data_type in COHORT_DATA_TYPES:
-        out.append(Criteria(data_type=data_type, gene="TP53"))
+        out.append(Criteria(data_type=data_type, gene="TP53", hgnc_id="HGNC:11998"))
         if "_snv" in data_type:
-            out.append(Criteria(data_type=data_type, gene="TP53", vep_impact=("HIGH",),
+            out.append(Criteria(data_type=data_type, gene="TP53", hgnc_id="HGNC:11998", vep_impact=("HIGH",),
                                 clinvar=("Pathogenic",), max_gnomad_af=0.01, zygosity=("HET",)))
         else:
-            out.append(Criteria(data_type=data_type, gene="TP53", cnv_types=("LOSS",)))
+            out.append(Criteria(data_type=data_type, gene="TP53", hgnc_id="HGNC:11998", cnv_types=("LOSS",)))
     return out
 
 
@@ -52,7 +54,8 @@ def _queries():
     # The branch that also keeps the germline first-hit loci, whatever their impact.
     yield "hits.somatic_snv[first hits]", hits.somatic_snv_query(TENANT_SQL_DB, SNV_KEY, GENES, ["3", "7"])
     yield "hits.somatic_cnv", hits.somatic_cnv_query(TENANT_SQL_DB, CNV_KEY, GENES)
-    for name, query in genes.gene_queries("TP53", "ENSG00000141510", TENANT).items():
+    yield "genes.gene_lookup", genes.gene_lookup_query(["TP53", "ENSG00000141510"])
+    for name, query in genes.gene_queries(GENES[0], TENANT).items():
         yield f"genes.{name}", query
     for c in _criteria():
         label = f"{c.data_type}{'+filters' if c.vep_impact or c.cnv_types else ''}"

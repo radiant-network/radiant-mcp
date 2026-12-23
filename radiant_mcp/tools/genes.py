@@ -21,13 +21,17 @@ _HPO_TERMS_SHOWN = 100
 _WORKERS = 3
 
 
+def _distinct(rows: list[dict]) -> list[dict]:
+    """A panel can hold one row per symbol of the gene, aliases included."""
+    return list({repr(row): row for row in rows}.values())
+
+
 def _gene_info(api: RadiantApi, token: str, gene: str, tenant: str | None) -> ToolOutput:
     tenant_code = resolve_tenant(api, tenant)
-    resolved = resolve_gene(api, tenant_code, gene)
+    resolved = resolve_gene(token, gene)
     if resolved is None:
         raise not_found(not_found_message(gene))
-    symbol = _sql.symbol(resolved["symbol"])
-    queries = gene_queries(symbol, resolved.get("ensembl_gene_id"), tenant_code)
+    queries = gene_queries(resolved, tenant_code)
 
     def _fetch(item: tuple[str, tuple[str, _sql.Params]]) -> tuple[str, Any, str | None]:
         name, (sql, params) = item
@@ -38,8 +42,9 @@ def _gene_info(api: RadiantApi, token: str, gene: str, tenant: str | None) -> To
 
     result: dict[str, Any] = {
         "tenant": tenant_code,
-        "symbol": symbol,
-        "ensembl_gene_id": resolved.get("ensembl_gene_id"),
+        "symbol": resolved.symbol,
+        "hgnc_id": resolved.hgnc_id,
+        "ensembl_gene_id": resolved.ensembl_gene_id,
     }
     warnings: list[str] = []
     cut_lists: dict[str, str] = {}
@@ -49,9 +54,8 @@ def _gene_info(api: RadiantApi, token: str, gene: str, tenant: str | None) -> To
             if warning:
                 warnings.append(warning)
             else:
-                rows[name] = data
+                rows[name] = _distinct(data)
 
-    # OMIM, Orphanet and constraint are read one row past their limit to tell a cut.
     for name, field, what in (("omim", "omim_conditions", "conditions"), ("orphanet", "orphanet_disorders", "disorders"),
                               ("constraint", "gnomad_constraint", "transcripts, highest pLI first")):
         if name not in rows:
@@ -108,7 +112,8 @@ def _lookup_terms(
 async def gene_info(symbol: str, tenant: str | None = None) -> ToolResult:
     """What is known about a gene, independently of any patient.
 
-    Returns ``omim_conditions`` (condition, OMIM ids, inheritance),
+    Returns ``symbol`` (the current one, also when asked by a previous symbol),
+    ``hgnc_id``, ``omim_conditions`` (condition, OMIM ids, inheritance),
     ``hpo_terms`` (the HPO phenotypes associated with the gene, with their
     count), ``orphanet_disorders``, ``ddd_panels``, ``cosmic_panels`` (cancer
     gene census membership), ``tenant_gene_panels`` (the tenant's own panels
@@ -118,8 +123,8 @@ async def gene_info(symbol: str, tenant: str | None = None) -> ToolResult:
     Sections that fail are listed in ``warnings``.
 
     Args:
-        symbol: Official HGNC symbol (case-insensitive) or Ensembl gene id (e.g.
-            SCN1A, ENSG00000144285); aliases (HER2, P53) are not resolved.
+        symbol: Official HGNC symbol, current or previous (case-insensitive), or Ensembl
+            gene id (e.g. SCN1A, ENSG00000144285); aliases (HER2, P53) are not resolved.
         tenant: Tenant code (auto-resolved when the user has only one).
     """
     try:

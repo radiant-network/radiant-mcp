@@ -24,16 +24,17 @@ MAX_ONCOPRINT_CASES = 100
 def _oncoprint(api: RadiantApi, token: str, genes: list[str], data_types: list[str], tenant: str | None,
                max_gnomad_af: float | None, vep_impact: list[str]) -> ToolOutput:
     tenant_code = resolve_tenant(api, tenant)
-    resolved, unknown = [], []
-    genes_found = resolve_genes(api, tenant_code, genes)
+    found_genes, unknown = [], []
+    genes_found = resolve_genes(token, genes)
     for gene in genes:
         found = genes_found[gene]
         if found:
-            resolved.append(_sql.symbol(found["symbol"]))
+            found_genes.append(found)
         else:
             unknown.append(gene)
-    # A symbol and its Ensembl id resolve to the same symbol: one row.
-    resolved = list(dict.fromkeys(resolved))
+    # Two names of one gene (a previous symbol, its Ensembl id) make one row.
+    by_key = {gene.key: gene for gene in found_genes}
+    resolved = [gene.symbol for gene in by_key.values()]
     if not resolved:
         raise not_found(f"No known gene among {genes}. Use official HGNC symbols (e.g. ERBB2, not HER2): "
                         "aliases are not resolved.")
@@ -43,7 +44,7 @@ def _oncoprint(api: RadiantApi, token: str, genes: list[str], data_types: list[s
     truncated = []
     for data_type in data_types:
         rows, cut = _sql.cut(
-            _sql.run(token, *oncoprint_query(tenant_code, data_type, resolved, max_gnomad_af, vep_impact)),
+            _sql.run(token, *oncoprint_query(tenant_code, data_type, list(by_key.values()), max_gnomad_af, vep_impact)),
             ONCOPRINT_ROW_LIMIT)
         if cut:
             truncated.append(data_type)
@@ -53,7 +54,7 @@ def _oncoprint(api: RadiantApi, token: str, genes: list[str], data_types: list[s
             rows = [row for row in rows if row["case_id"] != last]
         for row in rows:
             kind = consequence_class(row["kind"].split(",")) if _data_types.is_snv(data_type) else row["kind"]
-            cells.setdefault((row["gene"], f"case {row['case_id']}"), set()).add(kind)
+            cells.setdefault((by_key[row["gene"]].symbol, f"case {row['case_id']}"), set()).add(kind)
     altered: dict[str, int] = {}
     for (_, case) in cells:
         altered[case] = altered.get(case, 0) + 1
@@ -115,8 +116,8 @@ async def oncoprint(
     polymorphisms. Both filters apply to the SNV data types only.
 
     Args:
-        genes: 1 to 20 official HGNC symbols (or Ensembl gene ids); aliases are
-            not resolved.
+        genes: 1 to 20 official HGNC symbols, current or previous (or Ensembl gene ids);
+            aliases are not resolved.
         data_types: Among germline_snv (default), germline_cnv, somatic_snv_tn (tumor-normal
             analyses only), somatic_cnv.
         max_gnomad_af: SNV only; keeps variants below this gnomAD AF or absent (e.g. 0.01).

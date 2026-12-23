@@ -3,10 +3,14 @@
 An SNV belongs to every gene it has a consequence on (``snv__consequence_filter``),
 not only its picked gene, and its impact is the impact on that gene. A gene it is
 only near (upstream, downstream, intergenic: ``rules.NEARBY_CONSEQUENCES``) does
-not count, or a variant of one gene would be a hit in its neighbours too."""
+not count, or a variant of one gene would be a hit in its neighbours too.
+
+Rows are matched on the gene key (``gene_match``); ``gene`` is the current symbol."""
 
 from .. import sql as _sql
 from ..domain import rules as _rules
+from ..domain.genes import Gene
+from .gene_match import current_symbol_join, gene_key, in_genes, unnest_genes
 from .impact import impact_label, impact_rank
 from .quality import germline_qualifies, somatic_qualifies
 
@@ -24,7 +28,9 @@ def _plp_condition(p: _sql.Params, interpretation_alias: str = "ig") -> str:
 
 def _plp_on_gene(p: _sql.Params) -> str:
     """The P/LP classification counts for this ``cf`` row's gene (``rules.PLP_GENE_IMPACTS``)."""
-    return f"(cf.symbol = v.symbol OR cf.vep_impact IN ({p.list(_rules.PLP_GENE_IMPACTS)}))"
+    # v.hgnc_id comes from the symbol alone and can be NULL where cf has one: the symbol, given
+    # by the same annotation on both sides, then tells the picked gene.
+    return f"(cf.hgnc_id = v.hgnc_id OR cf.symbol = v.symbol OR cf.vep_impact IN ({p.list(_rules.PLP_GENE_IMPACTS)}))"
 
 
 def _interpretations(p: _sql.Params, tenant_db: str, seq_id: int) -> str:
@@ -38,15 +44,16 @@ def _interpretations(p: _sql.Params, tenant_db: str, seq_id: int) -> str:
 def _impact_on_gene(p: _sql.Params) -> str:
     """The most severe impact of the variant on the gene, over the rows the query kept: a
     window, so DISTINCT folds the per-transcript rows before the LIMIT counts them."""
-    return impact_label(p, f"MIN({impact_rank(p)}) OVER (PARTITION BY o.locus_id, cf.symbol)")
+    return impact_label(p, f"MIN({impact_rank(p)}) OVER (PARTITION BY o.locus_id, {gene_key('cf')})")
 
 
 def _gene_join(p: _sql.Params) -> str:
-    """One row per gene of each variant: its consequences on the transcripts of every
-    gene it lies in, so a variant of two overlapping genes counts for both. A gene the
+    """One row per gene of each variant, with its current symbol (``hg``): its consequences on
+    the transcripts of every gene it lies in, so a variant of two overlapping genes counts for both. A gene the
     variant is only near (upstream, downstream) does not count."""
     return (f" JOIN {_sql.shared_db()}.snv__consequence_filter cf ON cf.locus_id = o.locus_id"
-            f" AND cf.consequence NOT IN ({p.list(_rules.NEARBY_CONSEQUENCES)}) AND cf.symbol IS NOT NULL")
+            f" AND cf.consequence NOT IN ({p.list(_rules.NEARBY_CONSEQUENCES)}) AND cf.symbol IS NOT NULL"
+            f"{current_symbol_join(p, 'cf.hgnc_id')}")
 
 
 def snv_cnv_query(tenant_db: str, snv_key: dict, cnv_key: dict) -> tuple[str, _sql.Params]:
@@ -55,7 +62,8 @@ def snv_cnv_query(tenant_db: str, snv_key: dict, cnv_key: dict) -> tuple[str, _s
         "WITH snv AS ("
         # vep_impact = the most severe impact on this gene; hgvsg / aa_change /
         # picked_vep_impact describe the picked transcript.
-        " SELECT DISTINCT o.locus_id, o.zygosity, o.transmission_mode, cf.symbol, v.hgvsg, v.aa_change,"
+        f" SELECT DISTINCT o.locus_id, o.zygosity, o.transmission_mode, {gene_key('cf')} AS gene_key,"
+        "  COALESCE(hg.symbol, cf.symbol) AS gene, cf.hgnc_id, v.hgvsg, v.aa_change,"
         f"  {_impact_on_gene(p)} AS vep_impact,"
         "  v.vep_impact AS picked_vep_impact,"
         "  v.gnomad_af, v.clinvar_interpretation, o.exomiser_acmg_classification, v.chromosome, v.start,"
@@ -69,12 +77,12 @@ def snv_cnv_query(tenant_db: str, snv_key: dict, cnv_key: dict) -> tuple[str, _s
         f"  AND (v.gnomad_af IS NULL OR v.gnomad_af < {p(_rules.RARE_MAX_AF)})"
         f"  AND (cf.vep_impact IN ({p.list(_rules.QUALIFYING_IMPACTS)}) OR ({_plp_condition(p)} AND {_plp_on_gene(p)}))"
         "), cnv AS ("
-        " SELECT c.cnv_id, c.chromosome, c.start, c.end, c.type, c.cn, c.length, g.symbol"
-        f" FROM {tenant_db}.germline__cnv__occurrence c, unnest(c.symbol) AS g(symbol)"
+        f" SELECT DISTINCT c.cnv_id, c.chromosome, c.start, c.end, c.type, c.cn, c.length, {gene_key('g')} AS gene_key"
+        f" FROM {tenant_db}.germline__cnv__occurrence c, {unnest_genes('c')}"
         f" WHERE c.seq_id = {p(cnv_key['seq_id'])} AND c.task_id = {p(cnv_key['task_id'])} AND c.part = {p(cnv_key['part'])}"
         f"  AND c.filter = {p(_rules.PASS)} AND c.type IN ({p.list(_rules.GERMLINE_SECOND_HIT_CNV_TYPES)})"
         ")"
-        " SELECT snv.symbol AS gene, snv.locus_id, snv.hgvsg, snv.start AS snv_start, snv.aa_change, snv.zygosity,"
+        " SELECT snv.gene, snv.hgnc_id, snv.locus_id, snv.hgvsg, snv.start AS snv_start, snv.aa_change, snv.zygosity,"
         "  snv.transmission_mode,"
         "  snv.vep_impact, snv.picked_vep_impact, snv.gnomad_af, snv.clinvar_interpretation,"
         "  snv.exomiser_acmg_classification,"
@@ -84,22 +92,32 @@ def snv_cnv_query(tenant_db: str, snv_key: dict, cnv_key: dict) -> tuple[str, _s
         "  (snv.start BETWEEN cnv.start AND cnv.end) AS snv_inside_cnv"
         # A HET SNV anywhere in the gene, or a HOM/HEM SNV inside the deletion: the
         # remaining allele of a hemizygous region is called homozygous.
-        " FROM snv JOIN cnv ON cnv.symbol = snv.symbol AND cnv.chromosome = snv.chromosome"
+        " FROM snv JOIN cnv ON cnv.gene_key = snv.gene_key AND cnv.chromosome = snv.chromosome"
         f"  AND (snv.zygosity = {p(_rules.HET)} OR snv.start BETWEEN cnv.start AND cnv.end)"
         f" ORDER BY gene, snv.locus_id LIMIT {p(ROW_LIMIT + 1)}"
     )
     return sql, p
 
 
-def family_deletions_query(tenant_db: str, cnv_key: dict, genes: list[str]) -> tuple[str, _sql.Params]:
+def _cnv_genes(p: _sql.Params, table: str, key: dict, genes: list[Gene], cnv_types: tuple[str, ...]) -> str:
+    """``WITH cnv AS (...)``: the PASS CNVs of ``key`` over ``genes``, one row per gene. A CTE,
+    since StarRocks rejects a join written after an unnest."""
+    return (
+        "WITH cnv AS (SELECT c.seq_id, c.cnv_id, c.type, c.chromosome, c.start, c.end, c.cn, g.symbol, g.hgnc_id"
+        f" FROM {table} c, {unnest_genes('c')}"
+        f" WHERE c.seq_id = {p(key['seq_id'])} AND c.task_id = {p(key['task_id'])} AND c.part = {p(key['part'])}"
+        f"  AND c.filter = {p(_rules.PASS)} AND c.type IN ({p.list(cnv_types)})"
+        f"  AND {in_genes(p, 'g', genes)})"
+    )
+
+
+def family_deletions_query(tenant_db: str, cnv_key: dict, genes: list[Gene]) -> tuple[str, _sql.Params]:
     """PASS deletions over ``genes`` in another member's CNV analysis."""
     p = _sql.Params()
     sql = (
-        "SELECT g.symbol AS gene, c.seq_id, c.cnv_id, c.chromosome, c.start, c.end, c.cn"
-        f" FROM {tenant_db}.germline__cnv__occurrence c, unnest(c.symbol) AS g(symbol)"
-        f" WHERE c.seq_id = {p(cnv_key['seq_id'])} AND c.task_id = {p(cnv_key['task_id'])} AND c.part = {p(cnv_key['part'])}"
-        f"  AND c.filter = {p(_rules.PASS)} AND c.type IN ({p.list(_rules.GERMLINE_SECOND_HIT_CNV_TYPES)})"
-        f"  AND g.symbol IN ({p.list(genes)})"
+        _cnv_genes(p, f"{tenant_db}.germline__cnv__occurrence", cnv_key, genes, _rules.GERMLINE_SECOND_HIT_CNV_TYPES)
+        + " SELECT DISTINCT COALESCE(hg.symbol, cnv.symbol) AS gene, cnv.seq_id, cnv.cnv_id, cnv.chromosome,"
+        f" cnv.start, cnv.end, cnv.cn FROM cnv{current_symbol_join(p, 'cnv.hgnc_id')}"
         f" ORDER BY gene LIMIT {p(ROW_LIMIT + 1)}"
     )
     return sql, p
@@ -109,7 +127,8 @@ def comphet_query(tenant_db: str, snv_key: dict) -> tuple[str, _sql.Params]:
     """The compound heterozygous pairs of a sequencing, once each.
 
     Slivar tags both variants of a pair, so the table holds each pair once per
-    direction: the pair is read as (smaller locus, larger locus) per gene.
+    direction: the pair is read as (smaller locus, larger locus) per gene. It holds no HGNC
+    id: the gene is the one of the consequences of the pair under the same symbol.
     """
     p = _sql.Params()
     sql = (
@@ -121,14 +140,15 @@ def comphet_query(tenant_db: str, snv_key: dict) -> tuple[str, _sql.Params]:
         # The most severe impact of each variant of the pairs on the pair's gene, as in
         # the other lists (vep_impact); the picked transcript can be another gene's.
         "), gene_impact AS ("
-        f" SELECT cf.locus_id, cf.symbol, MIN({impact_rank(p)}) AS impact_rank"
+        f" SELECT cf.locus_id, cf.symbol, MAX(cf.hgnc_id) AS hgnc_id, MIN({impact_rank(p)}) AS impact_rank"
         f" FROM {_sql.shared_db()}.snv__consequence_filter cf"
         " JOIN (SELECT locus_id, symbol FROM pairs UNION SELECT partner_locus_id, symbol FROM pairs) l"
         "  ON l.locus_id = cf.locus_id AND l.symbol = cf.symbol"
         f" WHERE cf.consequence NOT IN ({p.list(_rules.NEARBY_CONSEQUENCES)})"
         " GROUP BY cf.locus_id, cf.symbol"
         ")"
-        f" SELECT pairs.symbol AS gene, pairs.locus_id, v1.hgvsg, {impact_label(p, 'g1.impact_rank')} AS vep_impact,"
+        " SELECT COALESCE(hg.symbol, pairs.symbol) AS gene, COALESCE(g1.hgnc_id, g2.hgnc_id) AS hgnc_id,"
+        f" pairs.locus_id, v1.hgvsg, {impact_label(p, 'g1.impact_rank')} AS vep_impact,"
         " v1.vep_impact AS picked_vep_impact, v1.gnomad_af,"
         " pairs.partner_locus_id, v2.hgvsg AS partner_hgvsg,"
         f" {impact_label(p, 'g2.impact_rank')} AS partner_vep_impact, v2.vep_impact AS partner_picked_vep_impact,"
@@ -138,6 +158,7 @@ def comphet_query(tenant_db: str, snv_key: dict) -> tuple[str, _sql.Params]:
         f" JOIN {tenant_db}.snv__variant_partitioned v2 ON v2.locus_id = pairs.partner_locus_id AND v2.part = {p(snv_key['variant_part'])}"
         " LEFT JOIN gene_impact g1 ON g1.locus_id = pairs.locus_id AND g1.symbol = pairs.symbol"
         " LEFT JOIN gene_impact g2 ON g2.locus_id = pairs.partner_locus_id AND g2.symbol = pairs.symbol"
+        f"{current_symbol_join(p, 'COALESCE(g1.hgnc_id, g2.hgnc_id)')}"
         f" ORDER BY gene, pairs.locus_id LIMIT {p(ROW_LIMIT + 1)}"
     )
     return sql, p
@@ -159,7 +180,8 @@ def germline_keys_query(shared_db: str, tenant: str, patient_id: int) -> tuple[s
 def germline_plp_query(tenant_db: str, key: dict) -> tuple[str, _sql.Params]:
     p = _sql.Params()
     sql = (
-        "SELECT DISTINCT o.locus_id, cf.symbol AS gene, v.hgvsg, v.aa_change, o.zygosity, v.clinvar_interpretation,"
+        "SELECT DISTINCT o.locus_id, COALESCE(hg.symbol, cf.symbol) AS gene, cf.hgnc_id, v.hgvsg, v.aa_change,"
+        " o.zygosity, v.clinvar_interpretation,"
         " o.exomiser_acmg_classification, (ig.locus_id IS NOT NULL) AS interpreted_plp,"
         f" NOT {germline_qualifies(p)} AS low_quality, o.filter, o.gq"
         f" FROM {tenant_db}.germline__snv__occurrence o"
@@ -173,7 +195,7 @@ def germline_plp_query(tenant_db: str, key: dict) -> tuple[str, _sql.Params]:
     return sql, p
 
 
-def somatic_snv_query(tenant_db: str, key: dict, genes: list[str],
+def somatic_snv_query(tenant_db: str, key: dict, genes: list[Gene],
                       first_hit_loci: list[str] | None = None) -> tuple[str, _sql.Params]:
     """PASS tumor calls of the genes: a qualifying impact (second-hit candidates), or one of
     ``first_hit_loci`` whatever its impact (the germline first hit seen in the tumor). A call
@@ -185,7 +207,7 @@ def somatic_snv_query(tenant_db: str, key: dict, genes: list[str],
         loci = ", ".join(p(int(locus)) for locus in first_hit_loci)
         impact = f"({impact} OR o.locus_id IN ({loci}))"
     sql = (
-        f"SELECT DISTINCT cf.symbol AS gene, o.locus_id, v.hgvsg, v.aa_change, {_impact_on_gene(p)} AS vep_impact,"
+        f"SELECT DISTINCT COALESCE(hg.symbol, cf.symbol) AS gene, o.locus_id, v.hgvsg, v.aa_change, {_impact_on_gene(p)} AS vep_impact,"
         " v.vep_impact AS picked_vep_impact, o.tumor_ad_ratio,"
         f" o.tumor_zygosity, NOT {somatic_qualifies(p)} AS low_quality, o.tumor_ad_alt"
         f" FROM {tenant_db}.somatic__snv__occurrence o"
@@ -193,20 +215,18 @@ def somatic_snv_query(tenant_db: str, key: dict, genes: list[str],
         f"{_gene_join(p)}"
         f" WHERE o.tumor_seq_id = {p(key['seq_id'])} AND o.task_id = {p(key['task_id'])} AND o.part = {p(key['part'])}"
         f"  AND o.filter = {p(_rules.PASS)} AND {impact}"
-        f"  AND cf.symbol IN ({p.list(genes)})"
+        f"  AND {in_genes(p, 'cf', genes)}"
         f" ORDER BY gene LIMIT {p(ROW_LIMIT + 1)}"
     )
     return sql, p
 
 
-def somatic_cnv_query(tenant_db: str, key: dict, genes: list[str]) -> tuple[str, _sql.Params]:
+def somatic_cnv_query(tenant_db: str, key: dict, genes: list[Gene]) -> tuple[str, _sql.Params]:
     p = _sql.Params()
     sql = (
-        "SELECT g.symbol AS gene, c.cnv_id, c.type AS cnv_type, c.chromosome, c.start, c.end, c.cn"
-        f" FROM {tenant_db}.somatic__cnv__occurrence c, unnest(c.symbol) AS g(symbol)"
-        f" WHERE c.seq_id = {p(key['seq_id'])} AND c.task_id = {p(key['task_id'])} AND c.part = {p(key['part'])}"
-        f"  AND c.filter = {p(_rules.PASS)} AND c.type IN ({p.list(_rules.SOMATIC_SECOND_HIT_CNV_TYPES)})"
-        f"  AND g.symbol IN ({p.list(genes)})"
+        _cnv_genes(p, f"{tenant_db}.somatic__cnv__occurrence", key, genes, _rules.SOMATIC_SECOND_HIT_CNV_TYPES)
+        + " SELECT DISTINCT COALESCE(hg.symbol, cnv.symbol) AS gene, cnv.cnv_id, cnv.type AS cnv_type,"
+        f" cnv.chromosome, cnv.start, cnv.end, cnv.cn FROM cnv{current_symbol_join(p, 'cnv.hgnc_id')}"
         f" ORDER BY gene LIMIT {p(ROW_LIMIT + 1)}"
     )
     return sql, p

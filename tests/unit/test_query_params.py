@@ -8,6 +8,7 @@ from test_curated_sql_schema import QUERIES
 
 from radiant_mcp.domain import rules as _rules
 from radiant_mcp.domain.criteria import build_criteria
+from radiant_mcp.domain.genes import Gene
 from radiant_mcp.enums import ENUMS
 from radiant_mcp.queries import carriers as carrier_queries
 from radiant_mcp.queries import hits as hit_queries
@@ -41,9 +42,9 @@ def _all_queries():
     yield "comphet", hit_queries.comphet_query("demo_tenant", SNV_KEY)
     yield "germline_keys", hit_queries.germline_keys_query("radiant", "demo", 100)
     yield "germline_plp", hit_queries.germline_plp_query("demo_tenant", SNV_KEY)
-    yield "somatic_snv", hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, ["BRCA1", "TP53"])
-    yield "somatic_snv first hits", hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, ["BRCA1", "TP53"], ["3"])
-    yield "somatic_cnv", hit_queries.somatic_cnv_query("demo_tenant", CNV_KEY, ["BRCA1"])
+    yield "somatic_snv", hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, [Gene("BRCA1"), Gene("TP53")])
+    yield "somatic_snv first hits", hit_queries.somatic_snv_query("demo_tenant", SNV_KEY, [Gene("BRCA1"), Gene("TP53")], ["3"])
+    yield "somatic_cnv", hit_queries.somatic_cnv_query("demo_tenant", CNV_KEY, [Gene("BRCA1")])
     for c in criteria:
         yield f"totals {c.data_type}", carrier_queries.totals_query("demo", c)
         yield f"carriers {c.data_type}", carrier_queries.carriers_query("demo", c, 10)
@@ -73,5 +74,5 @@ def test_each_query_binds_exactly_its_placeholders(name, query):
 def test_carrier_query_binds_the_gene_and_the_tenant_to_their_own_slots():
     criteria = build_criteria("germline_snv", "SCN1A", None, None, None, None, None)
     sql, params = carrier_queries.totals_query("demo", criteria)
-    assert bound_value(sql, params.values, "WHERE cf.symbol = ") == "SCN1A"
+    assert bound_value(sql, params.values, "cf.symbol = ") == "SCN1A"
     assert bound_value(sql, params.values, "s.tenant_code = ") == "demo"

@@ -31,6 +31,10 @@ SNV_KEY = {"seq_id": 10, "task_id": 20, "part": 5, "variant_part": 0}
 CNV_KEY = {"seq_id": 10, "task_id": 21, "part": 5, "variant_part": 0}
 
 
+# Only gene_lookup_query selects it.
+GENE_LOOKUP = "UNION ALL SELECT IF(g.gene_id"
+
+
 class FakeApi:
     """Stands in for ``_api.RadiantApi``.
 
@@ -65,10 +69,17 @@ class FakeApi:
         return next(kwargs for _, op, kwargs in self.calls if op == operation)
 
 
-def echo_gene_search(fake: FakeApi) -> None:
-    """The portal gene search finds every symbol it is given, upper-cased."""
-    fake.on("genes", "gene_search", lambda gene_search_body, **_: [
-        {"symbol": i.upper(), "ensembl_gene_id": "ENSG1"} for i in gene_search_body.inputs])
+def known_genes(fake: "FakeSql", *genes: str | dict) -> None:
+    """The gene lookup finds these genes only: a symbol, or a row of ``gene_lookup_query``."""
+    rows = [g if isinstance(g, dict) else {"name": g.upper(), "symbol": g, "hgnc_id": None, "ensembl_gene_id": "ENSG1"}
+            for g in genes]
+    fake.on(GENE_LOOKUP, lambda values: [r for r in rows if r["name"] in values.values()])
+
+
+def echo_gene_lookup(fake: "FakeSql") -> None:
+    """The gene lookup finds every name it is given."""
+    fake.on(GENE_LOOKUP, lambda values: [
+        {"name": n, "symbol": n, "hgnc_id": None, "ensembl_gene_id": "ENSG1"} for n in dict.fromkeys(values.values())])
 
 
 def api_exception(status: int, body: str = "", headers: dict | None = None) -> ApiException:
@@ -157,6 +168,8 @@ def serialized(model) -> Any:
 class FakeSql:
     """Stands in for ``_sql.run``: records every query, answers from rules.
 
+    A gene resolution is recorded apart, in ``gene_lookups``.
+
     ``rules`` is a list of ``(substring, rows)``: the first rule whose
     substring is in the SQL gives the rows (a list, or a callable taking the
     params dict). Unmatched queries return no rows.
@@ -165,6 +178,7 @@ class FakeSql:
     def __init__(self) -> None:
         self.rules: list[tuple[str, Any]] = []
         self.queries: list[tuple[str, dict]] = []
+        self.gene_lookups: list[tuple[str, dict]] = []
 
     def on(self, substring: str, rows: Any) -> "FakeSql":
         self.rules.append((substring, rows))
@@ -172,7 +186,7 @@ class FakeSql:
 
     def __call__(self, token, sql, params=None):
         values = dict(params.values) if params is not None else {}
-        self.queries.append((sql, values))
+        (self.gene_lookups if GENE_LOOKUP in sql else self.queries).append((sql, values))
         for substring, rows in self.rules:
             if substring in sql:
                 if isinstance(rows, Exception):

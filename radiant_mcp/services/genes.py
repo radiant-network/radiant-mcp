@@ -1,42 +1,37 @@
-"""Gene resolution through the portal gene search.
+"""Gene resolution through the HGNC lookup table of the ETL.
 
-The search matches the current HGNC symbol and the Ensembl gene id, not the
-aliases (``ensembl_gene.alias`` is not read): HER2 or P53 are not found.
+It knows the current symbol, the previous symbols and the Ensembl id of each gene. The
+aliases are left out (HER2, P53): they are not official names, and many are ambiguous.
 """
 
 
 from .. import sql as _sql
-from ..portal_api import RadiantApi
+from ..domain.genes import Gene
+from ..queries.genes import gene_lookup_query
 
 
-def resolve_gene(api: RadiantApi, tenant: str, symbol: str) -> dict | None:
-    """``{symbol, ensembl_gene_id}`` of a gene name, through the portal gene
-    search (it knows the current HGNC symbols); None when unknown."""
-    return resolve_genes(api, tenant, [symbol])[symbol]
+def resolve_gene(token: str, name: str) -> Gene | None:
+    """The gene of a symbol, current or previous, or of an Ensembl gene id; None when unknown."""
+    return resolve_genes(token, [name])[name]
 
 
-def resolve_genes(api: RadiantApi, tenant: str, names: list[str]) -> dict[str, dict | None]:
-    """Each of ``names`` (a symbol or an Ensembl gene id) mapped to its gene, None when
-    unknown, in one portal call: the search takes a list and matches each input exactly,
-    case-insensitively, on the symbol or the gene id. A symbol match wins."""
-    from radiant_python.models.gene_search_body import GeneSearchBody
-
+def resolve_genes(token: str, names: list[str]) -> dict[str, Gene | None]:
+    """Each of ``names`` mapped to its gene, None when unknown, in one query."""
     for name in names:
         _sql.symbol(name)
     if not names:
         return {}
-    body = GeneSearchBody(inputs=list(dict.fromkeys(names)))
-    results = [r for r in api.call("genes", "gene_search", tenant=tenant, gene_search_body=body) or []
-               if r.get("symbol")]
-    by_symbol: dict[str, dict] = {}
-    by_id: dict[str, dict] = {}
-    for r in results:  # the portal sorts by symbol: the first of a duplicated one is kept
-        by_symbol.setdefault(r["symbol"].upper(), r)
-        by_id.setdefault((r.get("ensembl_gene_id") or "").upper(), r)
-    return {name: by_symbol.get(name.upper()) or by_id.get(name.upper()) for name in names}
+    found: dict[str, Gene] = {}
+    for row in _sql.run(token, *gene_lookup_query(list(dict.fromkeys(names)))):
+        gene = Gene(row["symbol"], row.get("hgnc_id"), row.get("ensembl_gene_id"))
+        # The best match comes first, but of the Ensembl ids of a gene, the one asked for wins.
+        best = found.setdefault(row["name"], gene)
+        if gene.ensembl_gene_id == row["name"] and gene.hgnc_id == best.hgnc_id:
+            found[row["name"]] = gene
+    return {name: found.get(name.upper()) for name in names}
 
 
 def not_found_message(gene: str) -> str:
     """What the agent reads when ``resolve_gene`` finds nothing: how to retry."""
     return (f"Gene {gene!r} not found. Use the official HGNC symbol (e.g. ERBB2, not HER2) or the Ensembl "
-            "gene id: aliases are not resolved.")
+            "gene id: aliases, and previous symbols shared by several genes, are not resolved.")

@@ -29,8 +29,11 @@ analysis not loaded yet). Errors say what to fix: an unknown value comes with
 the list of accepted values.
 
 **Gene names.** Use the official gene symbol (ERBB2, not HER2; TP53, not P53)
-or the Ensembl gene id. Other names are not recognised: the assistant is told
-to ask for the official symbol.
+or the Ensembl gene id. A previous official symbol works too (C1orf112 for
+FIRRM) when it belonged to a single gene, and the answer shows the current
+symbol. Other names are not recognised: the assistant is told
+to retry with the official one. Genes are matched on their HGNC identifier, so
+a renamed gene keeps all its variants, CNVs and gene panels.
 
 ## Case tables versus analyses
 

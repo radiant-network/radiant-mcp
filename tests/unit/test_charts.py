@@ -5,7 +5,7 @@ import importlib
 import re
 
 import pytest
-from conftest import api_exception, bound_value
+from conftest import GENE_LOOKUP, bound_value, echo_gene_lookup, known_genes
 from fastmcp import Client, FastMCP
 
 from radiant_mcp import charts
@@ -231,7 +231,7 @@ def test_survival_of_a_key_group_against_the_rest_of_a_cohort(fake_api, fake_sql
 
 
 def test_survival_of_carriers_against_the_other_sequenced_patients(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [{"symbol": "SCN1A"}])
+    known_genes(fake_sql, "SCN1A")
     rows = [{"patient_key": _key(i), "radiant_patient_id": i, "case_count": 1, "survival_days": 365 * (i % 7 + 1),
              "vital_status": "deceased" if i % 2 else "alive"} for i in range(1, 151)]
     # A portal patient record without a case is not genotyped: left out by sequenced_only.
@@ -259,7 +259,7 @@ def test_survival_of_carriers_against_the_other_sequenced_patients(fake_api, fak
 def test_somatic_non_carriers_are_patients_with_a_tumor_analysis(fake_api, fake_sql, run):
     # A patient with only a germline case (or a case not analysed yet) has a Radiant
     # case but no known somatic genotype: not a "non-carrier".
-    fake_api.on("genes", "gene_search", [{"symbol": "TP53"}])
+    known_genes(fake_sql, "TP53")
     _patients(fake_sql, [{"patient_key": _key(i), "radiant_patient_id": i, "case_count": 1,
                           "survival_days": 300 * i, "vital_status": "deceased" if i % 2 else "alive"}
                          for i in range(1, 7)])
@@ -327,7 +327,7 @@ def test_survival_validates(fake_api, run, kwargs, message):
 
 
 def test_survival_reports_an_unknown_gene(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [])
+    known_genes(fake_sql)
     _patients(fake_sql, [{"patient_key": _key(1), "radiant_patient_id": 1, "survival_days": 10, "vital_status": "alive"}])
     result = run(survival_curve(groups=[{"label": "A", "carriers": {"gene": "NOPE1"}}], others_label="B", tenant="demo"))
     assert "not found" in result["error"]["message"]
@@ -360,7 +360,7 @@ def test_survival_reports_another_starrocks_error_as_an_error(fake_api, fake_sql
 # -- oncoprint / lollipop ------------------------------------------------------------
 
 def test_oncoprint(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", lambda gene_search_body, **_: [{"symbol": i.upper()} for i in gene_search_body.inputs])
+    echo_gene_lookup(fake_sql)
     fake_sql.on("germline__snv__occurrence", [
         {"case_id": 1, "gene": "SCN1A", "kind": "missense_variant"},
         {"case_id": 1, "gene": "SCN1A", "kind": "stop_gained"},
@@ -375,13 +375,11 @@ def test_oncoprint(fake_api, fake_sql, run):
         assert bound_value(sql, values, "s.tenant_code = ") == "demo"
         assert bound_value(sql, values, "s.family_role = ") == "proband"
     assert any("polymorphisms" in w for w in result["warnings"]) and "proband" in data["germline"]
-    # Every gene in one portal search, not one call per gene.
-    [(_, _, kwargs)] = [c for c in fake_api.calls if c[1] == "gene_search"]
-    assert kwargs["gene_search_body"].inputs == ["scn1a", "brca1"]
+    assert len(fake_sql.gene_lookups) == 1  # not one query per gene
 
 
 def test_oncoprint_keeps_parents_out_of_germline_cases_only(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [{"symbol": "TP53"}])
+    known_genes(fake_sql, "TP53")
     run(oncoprint(["TP53"], data_types=["somatic_snv_tn", "somatic_cnv", "germline_cnv"], tenant="demo"))
     by_table = {re.search(r"(\w+__\w+__occurrence)", sql).group(1): sql for sql, _ in fake_sql.queries}
     assert "s.family_role = " not in by_table["somatic__snv__occurrence"]
@@ -395,25 +393,25 @@ def test_oncoprint_counts_every_altered_case_and_flags_a_cut(fake_api, fake_sql,
     # The package re-exports the oncoprint tool under the module's name.
     oncoprint_module = importlib.import_module("radiant_mcp.tools.charts.oncoprint")
     monkeypatch.setattr(oncoprint_module, "ONCOPRINT_ROW_LIMIT", 150)
-    # The symbol and its Ensembl id resolve to one gene: one row.
-    fake_api.on("genes", "gene_search", [{"symbol": "TP53", "ensembl_gene_id": "ENSG00000141510"}])
+    # A previous symbol, the current one and the Ensembl id of one gene: one row.
+    gene = {"symbol": "FIRRM", "hgnc_id": "HGNC:25565", "ensembl_gene_id": "ENSG00000000460"}
+    known_genes(fake_sql, *({"name": n, **gene} for n in ("C1ORF112", "FIRRM", "ENSG00000000460")))
     fake_sql.on("germline__snv__occurrence", [
-        {"case_id": i, "gene": "TP53", "kind": "missense_variant"} for i in range(1, 152)
+        {"case_id": i, "gene": "HGNC:25565", "kind": "missense_variant"} for i in range(1, 152)
     ])
-    result = run(oncoprint(["TP53", "ENSG00000141510"], max_gnomad_af=0.01, tenant="demo"))
+    result = run(oncoprint(["C1orf112", "FIRRM", "ENSG00000000460"], max_gnomad_af=0.01, tenant="demo"))
     data, _ = _parts(result)
-    assert data["genes"] == ["TP53"]
+    assert data["genes"] == ["FIRRM"]
     # Case 150, the last one read before the cut, may be partial: it is dropped too.
     assert data["altered_cases"] == 149 and data["cases_shown"] == 100
-    assert data["altered_cases_per_gene"] == {"TP53": 149}
+    assert data["altered_cases_per_gene"] == {"FIRRM": 149}
     assert result["truncated"]["lists"] == ["germline_snv"] and result["warnings"] == []
 
 
 def test_a_cut_oncoprint_shows_no_case_with_only_some_of_its_genes(fake_api, fake_sql, run, monkeypatch):
     oncoprint_module = importlib.import_module("radiant_mcp.tools.charts.oncoprint")
     monkeypatch.setattr(oncoprint_module, "ONCOPRINT_ROW_LIMIT", 3)
-    fake_api.on("genes", "gene_search", lambda gene_search_body, **_: [
-        {"symbol": i.upper()} for i in gene_search_body.inputs])
+    echo_gene_lookup(fake_sql)
     # The cut falls after case 2's TP53 row: its ZEB2 row is not read.
     fake_sql.on("germline__snv__occurrence", [
         {"case_id": c, "gene": g, "kind": "missense_variant"} for c in (1, 2) for g in ("TP53", "ZEB2")
@@ -435,18 +433,18 @@ def test_oncoprint_validates(fake_api, run, kwargs, message):
 
 
 def test_lollipop_draws_the_main_transcript(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [{"symbol": "SMARCB1"}])
+    known_genes(fake_sql, "SMARCB1")
     fake_sql.on("COUNT(DISTINCT car.patient_id)", [
-        {"locus_id": 1, "symbol": "SMARCB1", "transcript_id": "T1", "aa_change": "p.Arg201Ter", "kind": "stop_gained",
+        {"locus_id": 1, "gene_key": "SMARCB1", "transcript_id": "T1", "aa_change": "p.Arg201Ter", "kind": "stop_gained",
          "carriers": 4},
-        {"locus_id": 2, "symbol": "SMARCB1", "transcript_id": "T1", "aa_change": "p.Ala150Val",
+        {"locus_id": 2, "gene_key": "SMARCB1", "transcript_id": "T1", "aa_change": "p.Ala150Val",
          "kind": "missense_variant", "carriers": 1},
-        {"locus_id": 3, "symbol": "SMARCB1", "transcript_id": "T2", "aa_change": "p.Gly12Asp",
+        {"locus_id": 3, "gene_key": "SMARCB1", "transcript_id": "T2", "aa_change": "p.Gly12Asp",
          "kind": "missense_variant", "carriers": 1},
-        {"locus_id": 4, "symbol": "SMARCB1", "transcript_id": "T1", "aa_change": None, "kind": "intron_variant",
+        {"locus_id": 4, "gene_key": "SMARCB1", "transcript_id": "T1", "aa_change": None, "kind": "intron_variant",
          "carriers": 1},
         # In SMARCB1, but its picked annotation is the overlapping gene: counted, not drawn.
-        {"locus_id": 5, "symbol": "DERL3", "transcript_id": "T9", "aa_change": "p.Leu5Pro",
+        {"locus_id": 5, "gene_key": "DERL3", "transcript_id": "T9", "aa_change": "p.Leu5Pro",
          "kind": "missense_variant", "carriers": 2},
     ])
     data, _ = _parts(run(lollipop("smarcb1", tenant="demo")))
@@ -457,9 +455,9 @@ def test_lollipop_draws_the_main_transcript(fake_api, fake_sql, run):
 
 
 def test_lollipop_draws_a_variant_without_consequences(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [{"symbol": "SMARCB1"}])
+    known_genes(fake_sql, "SMARCB1")
     fake_sql.on("COUNT(DISTINCT car.patient_id)", [
-        {"locus_id": 1, "symbol": "SMARCB1", "transcript_id": "T1", "aa_change": "p.Arg201Ter", "kind": None,
+        {"locus_id": 1, "gene_key": "SMARCB1", "transcript_id": "T1", "aa_change": "p.Arg201Ter", "kind": None,
          "carriers": 2},
     ])
     data, _ = _parts(run(lollipop("smarcb1", tenant="demo")))
@@ -606,7 +604,7 @@ def test_survival_overlap_counts_only_drawn_patients(fake_api, fake_sql, run):
 
 
 def test_survival_warns_when_non_carriers_include_patients_not_genotyped(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [{"symbol": "TP53"}])
+    known_genes(fake_sql, "TP53")
     rows = [{"patient_key": _key(i), "radiant_patient_id": i, "case_count": 1 if i < 5 else 0,
              "survival_days": 100 * i, "vital_status": "deceased"} for i in range(1, 9)]
     _patients(fake_sql, rows)
@@ -621,7 +619,7 @@ def test_survival_warns_when_non_carriers_include_patients_not_genotyped(fake_ap
 
 
 def test_survival_resolves_genes_before_reading_patients(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [])
+    known_genes(fake_sql)
     result = run(survival_curve(groups=[{"label": "X", "carriers": {"gene": "NOPE1"}}], others_label="Rest",
                                 tenant="demo"))
     # not_found, like cohort_carriers, lollipop and gene_info.
@@ -629,11 +627,11 @@ def test_survival_resolves_genes_before_reading_patients(fake_api, fake_sql, run
     assert _searches(fake_sql) == []
 
 
-def test_survival_reports_gene_search_errors_as_errors(fake_api, run):
-    fake_api.on("genes", "gene_search", api_exception(503))
+def test_survival_reports_gene_lookup_errors_as_errors(fake_api, fake_sql, run):
+    fake_sql.on(GENE_LOOKUP, _sql.SqlError("Query exceeded time limit"))
     result = run(survival_curve(groups=[{"label": "X", "carriers": {"gene": "TP53"}}], others_label="Rest",
                                 tenant="demo"))
-    assert result["ok"] is False and "503" in result["error"]["message"]
+    assert result["ok"] is False and "time limit" in result["error"]["message"]
 
 
 def test_survival_combines_cohort_and_group_filters_in_one_search(fake_api, fake_sql, run):
@@ -672,9 +670,9 @@ def test_dollar_signs_in_titles_and_labels_are_plain_text(run):
 def test_lollipop_says_when_it_capped_the_variants(fake_api, fake_sql, run, monkeypatch):
     lollipop_module = importlib.import_module("radiant_mcp.tools.charts.lollipop")
     monkeypatch.setattr(lollipop_module, "LOLLIPOP_ROW_LIMIT", 2)
-    fake_api.on("genes", "gene_search", [{"symbol": "SMARCB1"}])
+    known_genes(fake_sql, "SMARCB1")
     fake_sql.on("COUNT(DISTINCT car.patient_id)", [
-        {"locus_id": i, "symbol": "SMARCB1", "transcript_id": "T1", "aa_change": f"p.Arg{i}Ter",
+        {"locus_id": i, "gene_key": "SMARCB1", "transcript_id": "T1", "aa_change": f"p.Arg{i}Ter",
          "kind": "stop_gained", "carriers": 5 - i} for i in range(1, 4)])
     result = run(lollipop("smarcb1", tenant="demo"))
     assert result["data"]["variants_drawn"] == 2 and "most carriers" in result["truncated"]["reason"]
