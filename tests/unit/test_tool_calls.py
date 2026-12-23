@@ -4,6 +4,7 @@ when FastMCP rejects the arguments before the tool function runs."""
 import asyncio
 
 import pytest
+from conftest import known_genes
 from fastmcp import Client, FastMCP
 
 from radiant_mcp.tools import register_tools
@@ -57,7 +58,7 @@ def test_a_survival_curve_of_carriers_succeeds_through_fastmcp(configure, fake_a
     configure(radiant_api_url="http://api.example")
     mcp = FastMCP("test")
     register_tools(mcp)
-    fake_api.on("genes", "gene_search", [{"symbol": "TP53"}])
+    known_genes(fake_sql, "TP53")
     fake_sql.on("v_pcx_30_patient_list", [
         {"patient_key": f"00000000-0000-4000-8000-{i:012d}", "radiant_patient_id": i, "case_count": 1,
          "survival_days": 100 * i, "vital_status": "deceased" if i % 2 else "alive"} for i in range(1, 7)])

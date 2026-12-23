@@ -66,6 +66,11 @@ ARRAY_RULE = (
     "`FROM <table> v, unnest(v.col) AS u(value)`, then GROUP BY u.value. StarRocks has no "
     "LATERAL VIEW / explode."
 )
+_GENE_RULE = (
+    "Match genes on hgnc_id, never on symbol: a gene can be stored under a previous symbol. Read the hgnc_id "
+    "(and the current symbol to show) from gene_info, or from radiant.hgnc_gene_lookup. hgnc_id is NULL for a "
+    "gene without HGNC entry: join two tables on COALESCE(hgnc_id, symbol)."
+)
 _CLINICAL_TENANT_RULE = (
     "`<tenant>` is a placeholder for the tenant code: the `tenant` of search_patients or "
     "get_patient_context results, or list_tenants. Another tenant's database answers 0 rows "
@@ -121,7 +126,7 @@ SNV_VARIANT = Table(
     {
         "locus_id": "variant id", "chromosome": "chromosome", "start": "position", "reference": "ref allele",
         "alternate": "alt allele", "hgvsg": "genomic HGVS", "hgvsc": "coding HGVS", "hgvsp": "protein HGVS",
-        "symbol": "gene", "transcript_id": "picked transcript", "aa_change": "amino-acid change",
+        "symbol": "gene, as VEP names it", "hgnc_id": "HGNC id of the gene", "transcript_id": "picked transcript", "aa_change": "amino-acid change",
         "variant_class": "variant class", "vep_impact": "VEP impact", "impact_score": "impact rank",
         "consequences": "consequences (array)", "is_mane_select": "MANE Select transcript",
         "rsnumber": "dbSNP id", "clinvar_interpretation": "ClinVar classifications (array)",
@@ -150,14 +155,16 @@ COMPHET = Table(
     TENANT_DB, "germline__snv__comphet",
     "Compound heterozygous pairs of a germline sequencing.",
     {"seq_id": "sequencing", "task_id": "analysis task", "locus_id": "variant id",
-     "partner_locus_id": "the other variant of the pair", "symbol": "gene"},
+     "partner_locus_id": "the other variant of the pair", "symbol": "gene, as VEP names it (no hgnc_id here)"},
     keys="part, seq_id, task_id, locus_id",
     partition="part",
 )
 _CNV_COLUMNS = {
     "seq_id": "sequencing", "task_id": "analysis task", "cnv_id": "CNV id", "chromosome": "chromosome",
     "start": "start", "end": "end", "type": "CNV type", "length": "length (bp)", "cn": "copy number",
-    "symbol": "genes overlapped (array: array_contains(symbol, 'GENE'))", "nb_genes": "number of genes",
+    "symbol": "genes overlapped (array)",
+    "hgnc_id": "HGNC ids of the genes overlapped (array, aligned with symbol: array_contains(hgnc_id, 'HGNC:...'))",
+    "nb_genes": "number of genes",
     "cytoband": "cytobands (array)", "filter": "PASS or the failed filter", "quality": "call quality",
     "gnomad_sf": "gnomAD-SV frequency",
 }
@@ -188,7 +195,8 @@ CONSEQUENCE_FILTER = Table(
     + ", ".join(f"'{c}'" for c in NEARBY_CONSEQUENCES)
     + ") to match them).",
     {
-        "locus_id": "variant id (several rows per variant)", "symbol": "gene of this row",
+        "locus_id": "variant id (several rows per variant)", "symbol": "gene of this row, as VEP names it",
+        "hgnc_id": "HGNC id of the gene",
         "consequence": "consequence on this gene", "biotype": "biotype",
         "vep_impact": "VEP impact",
         "is_deleterious": "has at least one in-silico score (SIFT, PolyPhen, CADD, REVEL, SpliceAI...), "
@@ -205,6 +213,7 @@ CONSEQUENCE = Table(
     SHARED_DB, "snv__consequence",
     "Every transcript of every variant. Only for what the filter table lacks.",
     {"locus_id": "variant id", "transcript_id": "transcript", "is_picked": "picked transcript",
+     "hgnc_id": "HGNC id of the gene",
      "is_mane_select": "MANE Select", "exon_rank": "exon", "exon_total": "exon count",
      "spliceai_type": "SpliceAI event type"},
     keys="locus_id, symbol, transcript_id",
@@ -215,22 +224,31 @@ CLINVAR = Table(
      "conditions": "conditions (array)", "clnrevstat": "review status (array)"},
     keys="locus_id",
 )
+HGNC_GENE_LOOKUP = Table(
+    SHARED_DB, "hgnc_gene_lookup",
+    "The gene that a name or an id designates. One that designates several genes has no row.",
+    {"id_type": "'symbol', 'ensembl', 'entrez' or 'hgnc'", "id": "the name or id, case-sensitive",
+     "hgnc_id": "HGNC id of the gene", "symbol": "current symbol of the gene",
+     "matched_by": "'current', 'previous' or 'alias': leave out 'alias', it is not an official name"},
+    keys="id_type, id",
+)
 OMIM_GENE_PANEL = Table(
-    SHARED_DB, "omim_gene_panel", "OMIM conditions of each gene.",
-    {"symbol": "gene", "panel": "condition name", "inheritance_code": "inheritance (array)",
+    SHARED_DB, "omim_gene_panel",
+    "OMIM conditions of each gene, repeated for each symbol of the gene, aliases included: count them with DISTINCT.",
+    {"symbol": "gene", "hgnc_id": "HGNC id of the gene", "panel": "condition name", "inheritance_code": "inheritance (array)",
      "omim_gene_id": "OMIM gene id", "omim_phenotype_id": "OMIM phenotype id"},
     keys="symbol, panel",
 )
 HPO_GENE_PANEL = Table(
     SHARED_DB, "hpo_gene_panel", "HPO terms associated with each gene.",
-    {"symbol": "gene", "hpo_term_id": "HPO id (HP:...)", "hpo_term_name": "HPO name"},
+    {"symbol": "gene", "hgnc_id": "HGNC id of the gene", "hpo_term_id": "HPO id (HP:...)", "hpo_term_name": "HPO name"},
     keys="symbol, panel",
 )
 HPO_TERM = Table(SHARED_DB, "hpo_term", "HPO terms.", {"id": "HP:...", "name": "term name"}, keys="id")
 MONDO_TERM = Table(SHARED_DB, "mondo_term", "MONDO terms.", {"id": "MONDO:...", "name": "term name"}, keys="id")
 ORPHANET_GENE_PANEL = Table(
     SHARED_DB, "orphanet_gene_panel", "Orphanet disorders of each gene.",
-    {"symbol": "gene", "panel": "disorder name", "disorder_id": "Orphanet id", "inheritance_code": "inheritance (array)"},
+    {"symbol": "gene", "hgnc_id": "HGNC id of the gene", "panel": "disorder name", "disorder_id": "Orphanet id", "inheritance_code": "inheritance (array)"},
     keys="symbol, panel",
 )
 GNOMAD_CONSTRAINT = Table(
@@ -324,6 +342,7 @@ TOPICS: dict[str, Topic] = {
             "gnomad_af is NULL for a variant absent from gnomAD: write "
             "`(v.gnomad_af IS NULL OR v.gnomad_af < 0.01)` for rare variants.",
             "Enum values are case-sensitive: use the stored values listed below.",
+            _GENE_RULE,
             ARRAY_RULE,
         ),
         queries=(
@@ -368,6 +387,7 @@ TOPICS: dict[str, Topic] = {
             _PARTITION_RULE,
             "The somatic occurrence key is tumor_seq_id, not seq_id. normal_seq_id is NULL in tumor-only.",
             "Join the catalog with `v.locus_id = o.locus_id AND v.part = <variant_part>`.",
+            _GENE_RULE,
             ARRAY_RULE,
         ),
         queries=(
@@ -388,7 +408,8 @@ TOPICS: dict[str, Topic] = {
         rules=(
             _TENANT_RULE,
             _PARTITION_RULE,
-            "symbol is an array of the genes overlapped: filter with array_contains(symbol, 'GENE').",
+            "hgnc_id is an array of the genes overlapped: filter with array_contains(hgnc_id, 'HGNC:...').",
+            _GENE_RULE,
             ARRAY_RULE,
         ),
         queries=(
@@ -398,16 +419,22 @@ TOPICS: dict[str, Topic] = {
              "WHERE seq_id = <seq_id> AND task_id = <task_id> AND part = <part>\n"
              "  AND filter = 'PASS' AND (gnomad_sf IS NULL OR gnomad_sf < 0.01)\n"
              "ORDER BY length DESC LIMIT 50;"),
+            ("CNVs of one sequencing over a gene",
+             "SELECT cnv_id, chromosome, start, end, type, cn\n"
+             "FROM <tenant>_tenant.germline__cnv__occurrence\n"
+             "WHERE seq_id = <seq_id> AND task_id = <task_id> AND part = <part>\n"
+             "  AND filter = 'PASS' AND array_contains(hgnc_id, 'HGNC:10585');"),
         ),
     ),
     "annotations": Topic(
         "Annotations and reference data",
         "Predictors, transcripts, ClinVar, gene panels and ontologies, in the shared `radiant` "
         "database. Prefer variant_details for one variant.",
-        (CONSEQUENCE_FILTER, CONSEQUENCE, CLINVAR, OMIM_GENE_PANEL, HPO_GENE_PANEL, ORPHANET_GENE_PANEL,
+        (CONSEQUENCE_FILTER, CONSEQUENCE, CLINVAR, HGNC_GENE_LOOKUP, OMIM_GENE_PANEL, HPO_GENE_PANEL, ORPHANET_GENE_PANEL,
          HPO_TERM, MONDO_TERM, GNOMAD_CONSTRAINT),
         rules=(
             "Shared tables are always qualified with `radiant.`.",
+            _GENE_RULE,
             "Filter occurrences on predictors with "
             "`LEFT SEMI JOIN radiant.snv__consequence_filter_partitioned cf ON cf.locus_id = o.locus_id "
             "AND cf.part = o.part AND (<condition>)`.",
@@ -416,9 +443,12 @@ TOPICS: dict[str, Topic] = {
         ),
         queries=(
             ("Genes associated with the proband's HPO terms",
-             "SELECT DISTINCT symbol FROM radiant.hpo_gene_panel WHERE hpo_term_id IN ('HP:0001250', 'HP:0001263');"),
-            ("OMIM conditions of a gene",
-             "SELECT panel, omim_phenotype_id, inheritance_code FROM radiant.omim_gene_panel WHERE symbol = 'SCN1A';"),
+             "SELECT DISTINCT symbol, hgnc_id FROM radiant.hpo_gene_panel WHERE hpo_term_id IN ('HP:0001250', 'HP:0001263');"),
+            ("OMIM conditions of a gene, from its current or a previous symbol",
+             "SELECT DISTINCT hg.symbol, om.panel, om.omim_phenotype_id\n"
+             "FROM radiant.hgnc_gene_lookup hg\n"
+             "JOIN radiant.omim_gene_panel om ON om.hgnc_id = hg.hgnc_id\n"
+             "WHERE hg.id_type = 'symbol' AND hg.id = 'SCN1A' AND hg.matched_by IN ('current', 'previous');"),
         ),
     ),
     "frequencies": Topic(

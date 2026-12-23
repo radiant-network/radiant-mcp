@@ -10,6 +10,7 @@ from .. import sql as _sql
 from ..domain import rules as _rules
 from ..domain.criteria import Criteria
 from ..enums import ENUMS
+from .gene_match import gene_key, in_genes, unnest_genes
 from .impact import IMPACTS, impact_rank, most_severe_in
 from .quality import germline_qualifies, somatic_qualifies
 from .sequencing import latest_task_join
@@ -39,7 +40,7 @@ def carriers_cte(p: _sql.Params, tenant: str, criteria: Criteria) -> str:
         " x.seq_id, x.task_id, x.variant_id"
     )
     if criteria.is_snv:
-        gene_where = [f"cf.symbol = {p(criteria.gene)}",
+        gene_where = [in_genes(p, "cf", [criteria.resolved_gene]),
                       f"cf.consequence NOT IN ({p.list(_rules.NEARBY_CONSEQUENCES)})"]
         # The impact filter is on the variant's most severe impact on the gene.
         gene_having = f" HAVING {most_severe_in(p, criteria.vep_impact)}" if criteria.vep_impact else ""
@@ -49,7 +50,7 @@ def carriers_cte(p: _sql.Params, tenant: str, criteria: Criteria) -> str:
             # is the picked one or the variant has an effect here (rules.PLP_GENE_IMPACTS).
             ranks = [IMPACTS.index(impact) for impact in _rules.PLP_GENE_IMPACTS]
             where.append(f"arrays_overlap(sv.clinvar_interpretation, [{p.list(criteria.clinvar)}])"
-                         f" AND (sv.symbol = {p(criteria.gene)} OR g.impact_rank IN ({p.list(ranks)}))")
+                         f" AND ({in_genes(p, 'sv', [criteria.resolved_gene])} OR g.impact_rank IN ({p.list(ranks)}))")
         if criteria.max_gnomad_af is not None:
             where.append(f"(sv.gnomad_af IS NULL OR sv.gnomad_af < {p(criteria.max_gnomad_af)})")
         variant_filter = (" WHERE " + " AND ".join(where)) if where else ""
@@ -83,8 +84,8 @@ def carriers_cte(p: _sql.Params, tenant: str, criteria: Criteria) -> str:
     return (
         "WITH x AS ("
         " SELECT c.seq_id, c.task_id, c.cnv_id AS variant_id, c.type"
-        f" FROM {tenant_db}.{table} c, unnest(c.symbol) AS g(symbol)"
-        f" WHERE g.symbol = {p(criteria.gene)} AND c.filter = {p(_rules.PASS)} AND c.type IN ({p.list(types)})"
+        f" FROM {tenant_db}.{table} c, {unnest_genes('c')}"
+        f" WHERE {in_genes(p, 'g', [criteria.resolved_gene])} AND c.filter = {p(_rules.PASS)} AND c.type IN ({p.list(types)})"
         f"), car AS (SELECT {carrier_columns}, x.type FROM x {sequencing})"
     )
 
@@ -133,7 +134,7 @@ def summary_queries(tenant: str, criteria: Criteria) -> dict[str, tuple[str, _sq
             + " SELECT cf.consequence, COUNT(DISTINCT car.variant_id) AS variants, COUNT(DISTINCT car.patient_id) AS patients"
             f" FROM car JOIN g ON g.locus_id = car.variant_id"
             f" JOIN {_sql.shared_db()}.snv__consequence_filter cf ON cf.locus_id = car.variant_id"
-            f" AND cf.symbol = {p(criteria.gene)} AND cf.consequence NOT IN ({p.list(_rules.NEARBY_CONSEQUENCES)})"
+            f" AND {in_genes(p, 'cf', [criteria.resolved_gene])} AND cf.consequence NOT IN ({p.list(_rules.NEARBY_CONSEQUENCES)})"
             f" AND {impact_rank(p)} <=> g.impact_rank"
             f" GROUP BY cf.consequence ORDER BY patients DESC LIMIT {p(SUMMARY_LIMIT + 1)}",
             p,
@@ -222,12 +223,12 @@ def lollipop_query(tenant: str, criteria_: Criteria) -> tuple[str, _sql.Params]:
     return (
         # Every carrier variant, with its picked annotation: the tool draws those picked on
         # the gene with a protein change and counts the others instead of dropping them.
-        cte + ", va AS (SELECT sv.locus_id, sv.symbol, sv.transcript_id, sv.aa_change,"
+        cte + f", va AS (SELECT sv.locus_id, {gene_key('sv')} AS gene_key, sv.transcript_id, sv.aa_change,"
         " array_join(sv.consequences, ',') AS kind"
         f" FROM {tenant_db}.snv__variant sv JOIN (SELECT DISTINCT variant_id FROM car) cv ON cv.variant_id = sv.locus_id)"
-        " SELECT car.variant_id AS locus_id, va.symbol, va.transcript_id, va.aa_change, va.kind,"
+        " SELECT car.variant_id AS locus_id, va.gene_key, va.transcript_id, va.aa_change, va.kind,"
         " COUNT(DISTINCT car.patient_id) AS carriers"
         " FROM car LEFT JOIN va ON va.locus_id = car.variant_id"
-        " GROUP BY car.variant_id, va.symbol, va.transcript_id, va.aa_change, va.kind"
+        " GROUP BY car.variant_id, va.gene_key, va.transcript_id, va.aa_change, va.kind"
         f" ORDER BY carriers DESC LIMIT {p(LOLLIPOP_ROW_LIMIT + 1)}"
     ), p

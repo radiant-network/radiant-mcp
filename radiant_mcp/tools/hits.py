@@ -20,6 +20,7 @@ from fastmcp.tools import ToolResult
 from .. import portal_api as _api
 from .. import sql as _sql
 from ..domain import rules as _rules
+from ..domain.genes import Gene
 from ..domain.keys import with_parts
 from ..portal_links import occurrence_url, variant_url, with_url
 from ..queries.hits import (
@@ -164,6 +165,16 @@ def _germline(token: str, tenant: str, case: dict, keys: list[dict], warnings: l
     return results
 
 
+def _genes(rows: list[dict]) -> list[Gene]:
+    """The genes of ``rows``, one per current symbol."""
+    genes: dict[str, Gene] = {}
+    for row in rows:
+        name = row.get("gene")
+        if name and (name not in genes or not genes[name].hgnc_id):
+            genes[name] = Gene(name, row.get("hgnc_id"))
+    return [genes[name] for name in sorted(genes)]
+
+
 def _attach_family_deletions(token: str, tenant_db: str, hits: list[dict], other_keys: list[dict], seqs: dict,
                              truncated: list[str]) -> None:
     """Add, to each SNV + deletion hit, the other members' deletions over the same gene.
@@ -171,7 +182,7 @@ def _attach_family_deletions(token: str, tenant_db: str, hits: list[dict], other
     A parent's deletion over the SNV explains that parent's WT call, and with it an
     apparent uniparental disomy.
     """
-    genes = sorted({h["gene"] for h in hits if h.get("gene")})
+    genes = _genes(hits)
     if not genes:
         return
     found: dict[str, list[dict]] = {}
@@ -237,6 +248,7 @@ def _somatic(token: str, tenant: str, case: dict, keys: list[dict], warnings: li
                 gene_rows[index] = row
 
     genes = sorted(g for g in germline if g)
+    first_hit_genes = _genes([row for rows in germline.values() for row in rows])
     hits: dict[str, dict[str, list]] = {g: {"somatic_snv": [], "somatic_cnv": []} for g in genes}
     # A tumor-normal call of the first-hit variant itself is not a second hit (a caller
     # can keep it when the tumor lost the normal allele): kept apart with its ratio.
@@ -251,7 +263,7 @@ def _somatic(token: str, tenant: str, case: dict, keys: list[dict], warnings: li
         for data_type in ("somatic_snv_tn",):  # see above: never somatic_snv_to
             for key in _usable(keys, data_type, warnings):
                 loci = sorted({locus for zygosities in first_hit_zygosity.values() for locus in zygosities})
-                for row in _capped(token, somatic_snv_query(tenant_db, key, genes, loci),
+                for row in _capped(token, somatic_snv_query(tenant_db, key, first_hit_genes, loci),
                                    f"seq_id={key['seq_id']} {data_type}", truncated):
                     row["low_quality"] = bool(row.get("low_quality"))
                     with_url(row, occurrence_url(tenant, case_id, key["seq_id"], data_type,
@@ -271,7 +283,7 @@ def _somatic(token: str, tenant: str, case: dict, keys: list[dict], warnings: li
                         continue
                     hits[row["gene"]]["somatic_snv"].append({**row, "data_type": data_type})
         for key in _usable(keys, "somatic_cnv", warnings):
-            for row in _capped(token, somatic_cnv_query(tenant_db, key, genes),
+            for row in _capped(token, somatic_cnv_query(tenant_db, key, first_hit_genes),
                                f"seq_id={key['seq_id']} somatic_cnv", truncated):
                 with_url(row, occurrence_url(tenant, case_id, key["seq_id"], "somatic_cnv", task_id=key["task_id"]))
                 hits[row["gene"]]["somatic_cnv"].append(row)

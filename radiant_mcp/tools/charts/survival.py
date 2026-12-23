@@ -1,7 +1,6 @@
 """``survival_curve``: Kaplan-Meier curves of patient groups, with a log-rank test."""
 
 import re
-from dataclasses import replace
 from typing import Any
 
 from fastmcp.tools import ToolResult
@@ -43,7 +42,7 @@ class CarrierSource(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    gene: str = Field(description="Official HGNC symbol (case-insensitive) or Ensembl gene id; aliases are not resolved.")
+    gene: str = Field(description="Official HGNC symbol, current or previous (case-insensitive), or Ensembl gene id; aliases are not resolved.")
     data_type: CohortDataType = "germline_snv"
     vep_impact: list[str] | None = None
     clinvar: list[str] | None = None
@@ -234,11 +233,11 @@ def _resolve_group(token: str, tenant: str, spec: GroupSpec, cohort: dict[str, d
                    "carriers_not_in_cohort": len(ids) - len(found)}
 
 
-def _resolve_genes(api: RadiantApi, tenant: str, specs: list[GroupSpec]) -> list[GroupSpec]:
+def _resolve_genes(token: str, specs: list[GroupSpec]) -> list[GroupSpec]:
     """Carrier groups with their gene resolved, before any patient list is read."""
     out = []
-    # One portal call for the genes of every group.
-    genes = resolve_genes(api, tenant, [s.criteria.gene for s in specs if s.criteria is not None])
+    # One query for the genes of every group.
+    genes = resolve_genes(token, [s.criteria.gene for s in specs if s.criteria is not None])
     for spec in specs:
         if spec.criteria is not None:
             gene = genes[spec.criteria.gene]
@@ -246,7 +245,7 @@ def _resolve_genes(api: RadiantApi, tenant: str, specs: list[GroupSpec]) -> list
                 # not_found, like the other gene tools.
                 raise not_found(f"group {spec.label!r}: {not_found_message(spec.criteria.gene)}")
             resolved = spec.model_copy()
-            resolved._criteria = replace(spec.criteria, gene=_sql.symbol(gene["symbol"]))
+            resolved._criteria = spec.criteria.on_gene(gene)
             spec = resolved
         out.append(spec)
     return out
@@ -260,7 +259,7 @@ def _survival_curve(api: RadiantApi, token: str, tenant: str | None, specs: list
     cohort: dict[str, dict] | None = None
     unsequenced = 0
     try:
-        specs = _resolve_genes(api, tenant_code, specs)
+        specs = _resolve_genes(token, specs)
         if cohort_filters or sequenced_only or others_label or any(s.criteria or s.patient_keys for s in specs):
             cohort = reader.by_key(cohort_filters or {})
             if sequenced_only:

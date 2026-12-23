@@ -4,13 +4,14 @@
 groups of ``survival_curve`` share them.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from .. import sql as _sql
 from ..enums import ENUMS, canonical_values
 from . import data_types
 from . import rules as _rules
+from .genes import Gene
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,14 @@ class Criteria:
     max_gnomad_af: float | None = None
     zygosity: tuple[str, ...] = ()
     cnv_types: tuple[str, ...] = ()
+    hgnc_id: str | None = None
+
+    def on_gene(self, gene: Gene) -> "Criteria":
+        return replace(self, gene=gene.symbol, hgnc_id=gene.hgnc_id)
+
+    @property
+    def resolved_gene(self) -> Gene:
+        return Gene(self.gene, self.hgnc_id)
 
     @property
     def is_snv(self) -> bool:
@@ -35,6 +44,8 @@ class Criteria:
 
     def describe(self) -> dict:
         out: dict[str, Any] = {"data_type": self.data_type, "gene": self.gene}
+        if self.hgnc_id:
+            out["hgnc_id"] = self.hgnc_id
         for name in ("vep_impact", "clinvar", "zygosity", "cnv_types"):
             if getattr(self, name):
                 out[name] = list(getattr(self, name))

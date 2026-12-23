@@ -1,7 +1,6 @@
 """``lollipop``: the carriers' variants of a gene along its protein."""
 
 import re
-from dataclasses import replace
 
 from fastmcp.tools import ToolResult
 
@@ -21,10 +20,10 @@ _AA_POSITION = re.compile(r"(\d+)")
 
 def _lollipop(api: RadiantApi, token: str, criteria_: Criteria, tenant: str | None) -> ToolOutput:
     tenant_code = resolve_tenant(api, tenant)
-    gene = resolve_gene(api, tenant_code, criteria_.gene)
+    gene = resolve_gene(token, criteria_.gene)
     if gene is None:
         raise not_found(not_found_message(criteria_.gene))
-    criteria_ = replace(criteria_, gene=_sql.symbol(gene["symbol"]))
+    criteria_ = criteria_.on_gene(gene)
     rows, cut_rows = _sql.cut(_sql.run(token, *lollipop_query(tenant_code, criteria_)), LOLLIPOP_ROW_LIMIT)
     cut = None
     if cut_rows:
@@ -32,7 +31,7 @@ def _lollipop(api: RadiantApi, token: str, criteria_: Criteria, tenant: str | No
                "add filters (impact, ClinVar, rarity) for a complete picture.")
     # A variant in the gene whose picked annotation is another (overlapping) gene has
     # no protein position on this gene's transcript: counted, not drawn.
-    on_gene = [row for row in rows if (row.get("symbol") or "").upper() == criteria_.gene.upper()]
+    on_gene = [row for row in rows if row.get("gene_key") == gene.key]
     other_gene = len(rows) - len(on_gene)
     positioned = []
     for row in on_gene:
@@ -81,8 +80,8 @@ async def lollipop(
     annotation is another, overlapping gene (``variants_picked_on_another_gene``).
 
     Args:
-        gene: Official HGNC symbol (case-insensitive) or Ensembl gene id; aliases
-            are not resolved.
+        gene: Official HGNC symbol, current or previous (case-insensitive), or Ensembl
+            gene id; aliases are not resolved.
         data_type: germline_snv (default) or somatic_snv_tn (tumor-normal analyses only: tumor-only
             calls are mostly germline variants).
         vep_impact: e.g. ["HIGH", "MODERATE"].

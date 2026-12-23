@@ -4,8 +4,10 @@
 from .. import sql as _sql
 from ..domain import data_types
 from ..domain import rules as _rules
+from ..domain.genes import Gene
 from ..domain.rules import ALT_ZYGOSITIES
 from ..enums import ENUMS
+from .gene_match import gene_key, in_genes, unnest_genes
 from .impact import most_severe_in
 from .quality import germline_qualifies, somatic_qualifies
 from .sequencing import latest_task_join
@@ -44,9 +46,9 @@ def venn_query(tenant_db: str, members: list[tuple[str, dict]], rare_only: bool,
 ONCOPRINT_ROW_LIMIT = 50000
 
 
-def oncoprint_query(tenant: str, data_type: str, genes: list[str], max_gnomad_af: float | None,
+def oncoprint_query(tenant: str, data_type: str, genes: list[Gene], max_gnomad_af: float | None,
                     vep_impact: list[str]) -> tuple[str, _sql.Params]:
-    """``(case_id, gene, kind)`` rows, ordered by case so a cut drops whole cases last.
+    """``(case_id, gene, kind)`` rows (``gene`` is ``Gene.key``), ordered by case so a cut drops whole cases last.
 
     Germline columns are cases: only the proband's sequencings count, since the
     parents' rows carry the proband's case_id. Only the latest task of each
@@ -61,7 +63,7 @@ def oncoprint_query(tenant: str, data_type: str, genes: list[str], max_gnomad_af
     if data_types.is_snv(data_type):
         # Same gene membership as the carrier tools: a consequence on a transcript of the
         # gene other than upstream / downstream / intergenic.
-        gene_where = [f"cf.symbol IN ({p.list(genes)})",
+        gene_where = [in_genes(p, "cf", genes),
                       f"cf.consequence NOT IN ({p.list(_rules.NEARBY_CONSEQUENCES)})"]
         # The impact filter is on the variant's most severe impact on the gene.
         having = f" HAVING {most_severe_in(p, vep_impact)}" if vep_impact else ""
@@ -75,20 +77,20 @@ def oncoprint_query(tenant: str, data_type: str, genes: list[str], max_gnomad_af
         occ_filter = (somatic_qualifies(p) if somatic
                       else f"o.zygosity IN ({p.list(ALT_ZYGOSITIES)}) AND {germline_qualifies(p)}")
         return (
-            "WITH g AS (SELECT cf.locus_id, cf.symbol AS gene, array_join(array_agg(DISTINCT cf.consequence), ',') AS kind"
+            f"WITH g AS (SELECT cf.locus_id, {gene_key('cf')} AS gene, array_join(array_agg(DISTINCT cf.consequence), ',') AS kind"
             f" FROM {_sql.shared_db()}.snv__consequence_filter cf WHERE {' AND '.join(gene_where)}"
-            f" GROUP BY cf.locus_id, cf.symbol{having}),"
+            f" GROUP BY cf.locus_id, {gene_key('cf')}{having}),"
             f" x AS (SELECT o.{seq} AS seq_id, o.task_id, g.gene, g.kind"
             f" FROM {tenant_db}.{table} o JOIN g ON g.locus_id = o.locus_id{rare} WHERE {occ_filter})"
             f" SELECT DISTINCT s.case_id, x.gene, x.kind FROM x {sequencing}{tail}"
         ), p
     table = "somatic__cnv__occurrence" if data_types.is_somatic(data_type) else "germline__cnv__occurrence"
     return (
-        f"WITH x AS (SELECT c.seq_id, c.task_id, g.symbol AS gene, c.type AS kind"
-        f" FROM {tenant_db}.{table} c, unnest(c.symbol) AS g(symbol)"
+        f"WITH x AS (SELECT c.seq_id, c.task_id, {gene_key('g')} AS gene, c.type AS kind"
+        f" FROM {tenant_db}.{table} c, {unnest_genes('c')}"
         # The documented types only, as the carrier tools: the ETL can write UNKNOWN for a
         # germline call that is neither <DEL> nor <DUP>, which no chart colour stands for.
-        f" WHERE g.symbol IN ({p.list(genes)}) AND c.filter = {p(_rules.PASS)}"
+        f" WHERE {in_genes(p, 'g', genes)} AND c.filter = {p(_rules.PASS)}"
         f" AND c.type IN ({p.list(ENUMS['cnv_type'])}))"
         f" SELECT DISTINCT s.case_id, x.gene, x.kind FROM x {sequencing}{tail}"
     ), p

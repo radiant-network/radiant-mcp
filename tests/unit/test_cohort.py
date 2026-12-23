@@ -4,11 +4,12 @@ import re
 import sqlite3
 
 import pytest
-from conftest import PORTAL, bound_value, echo_gene_search
+from conftest import PORTAL, bound_value, echo_gene_lookup, known_genes
 
 from radiant_mcp import sql as _sql
 from radiant_mcp.domain import rules
 from radiant_mcp.domain.criteria import build_criteria
+from radiant_mcp.domain.genes import Gene
 from radiant_mcp.queries import carriers as carrier_queries
 from radiant_mcp.queries.charts import oncoprint_query
 from radiant_mcp.queries.impact import impact_rank, most_severe_in
@@ -29,7 +30,7 @@ def test_carriers_validate_before_any_call(fake_api, fake_sql, run, kwargs, mess
 
 
 def test_carriers(fake_api, fake_sql, run):
-    echo_gene_search(fake_api)
+    echo_gene_lookup(fake_sql)
     fake_sql.on("cases_any_member", [{"cases": 2, "cases_any_member": 3, "patients": 4, "variants": 3}])
     fake_sql.on("GROUP BY family_role", [{"family_role": "proband", "cases": 2, "patients": 2},
                                          {"family_role": "mother", "cases": 2, "patients": 2}])
@@ -62,18 +63,18 @@ def test_carriers(fake_api, fake_sql, run):
                    "(the platform's carrier rule, as in the variant frequencies)",
     }
     for sql, values in fake_sql.queries:
-        assert bound_value(sql, values, "WHERE cf.symbol = ") == "SCN1A"
+        assert bound_value(sql, values, "cf.symbol = ") == "SCN1A"
         assert "sv.gnomad_af IS NULL OR sv.gnomad_af < " in sql
 
 
 def test_carriers_unknown_gene(fake_api, fake_sql, run):
-    fake_api.on("genes", "gene_search", [])
+    known_genes(fake_sql)
     assert run(cohort_carriers("NOPE1", tenant="demo"))["error"]["code"] == "not_found"
     assert fake_sql.queries == []
 
 
 def test_carriers_report_starrocks_errors(fake_api, fake_sql, run):
-    echo_gene_search(fake_api)
+    echo_gene_lookup(fake_sql)
     fake_sql.on("COUNT(DISTINCT case_id)", _sql.SqlError("Access denied", "denied", 1227))
     assert run(cohort_carriers("SCN1A", tenant="demo"))["error"] == {
         "code": "forbidden", "message": "StarRocks denied access: Access denied"}
@@ -84,7 +85,7 @@ def test_carriers_report_starrocks_errors(fake_api, fake_sql, run):
 
 
 def test_genotype_phenotype(fake_api, fake_sql, run):
-    echo_gene_search(fake_api)
+    echo_gene_lookup(fake_sql)
     fake_sql.on("COUNT(DISTINCT case_id)", [{"cases": 2, "patients": 2, "variants": 2}])
     fake_sql.on("hpo_term_name", [{"hpo_term_id": "HP:0001250", "hpo_term_name": "Seizure", "patients": 2}])
     fake_sql.on("COUNT(DISTINCT obs.patient_id) AS patients FROM", [{"patients": 2}])
@@ -137,7 +138,7 @@ def test_germline_carriers_pass_the_platform_quality_rule():
     # Same rule as the ETL's carrier frequencies: a LowQual or GQ 5 call is not a carrier.
     for sql, params in [
         carrier_queries.totals_query("demo", build_criteria("germline_snv", "TP53", None, None, None, None, None)),
-        oncoprint_query("demo", "germline_snv", ["TP53"], None, []),
+        oncoprint_query("demo", "germline_snv", [Gene("TP53")], None, []),
     ]:
         assert bound_value(sql, params.values, "o.filter = ") == "PASS"
         assert bound_value(sql, params.values, "o.gq >= ") == 20
@@ -150,7 +151,7 @@ def test_germline_carriers_pass_the_platform_quality_rule():
 def test_oncoprint_uses_the_same_gene_membership_as_the_carriers():
     # Upstream / downstream / intergenic consequences do not put a variant in a gene, and
     # the impact filter is on the most severe impact on that gene, as in cohort_carriers.
-    sql, params = oncoprint_query("demo", "germline_snv", ["TP53"], 0.01, ["HIGH"])
+    sql, params = oncoprint_query("demo", "germline_snv", [Gene("TP53")], 0.01, ["HIGH"])
     assert "snv__consequence_filter cf" in sql and "snv__variant_partitioned" not in sql
     # The impact filter is on the most severe impact per variant and gene: HIGH is rank 0.
     assert "HAVING MIN(CASE cf.vep_impact" in sql and bound_value(sql, params.values, "END) IN (") == 0
@@ -161,7 +162,7 @@ def test_oncoprint_uses_the_same_gene_membership_as_the_carriers():
 
 
 def test_a_complete_list_of_exactly_limit_rows_is_not_cut(fake_api, fake_sql, run):
-    echo_gene_search(fake_api)
+    echo_gene_lookup(fake_sql)
     fake_sql.on("cases_any_member", [{"cases": 2, "cases_any_member": 2, "patients": 2, "variants": 2}])
     fake_sql.on("variant_count", [{"case_id": i, "patient_id": i, "seq_id": i, "task_id": 1,
                                "first_variant_id": 1} for i in range(2)])
@@ -192,7 +193,7 @@ def test_an_impact_filter_keeps_a_variant_by_its_most_severe_impact_on_the_gene(
 
 
 def test_genotype_phenotype_names_only_the_lists_it_cut(fake_api, fake_sql, run):
-    echo_gene_search(fake_api)
+    echo_gene_lookup(fake_sql)
     fake_sql.on("cases_any_member", [{"patients": 3}])
     fake_sql.on("obs.code_value", [{"hpo_term_id": f"HP:000000{i}", "patients": 1} for i in range(3)])
     result = run(genotype_phenotype("SCN1A", limit=2, tenant="demo"))
@@ -226,7 +227,7 @@ def test_somatic_carriers_follow_the_platform_somatic_rule():
     # The ETL's somatic `qualifies`: FILTER PASS and tumor alternate depth >= 2.
     criteria = build_criteria("somatic_snv_tn", "TP53", None, None, None, None, None)
     for sql, params in (carrier_queries.totals_query("demo", criteria),
-                        oncoprint_query("demo", "somatic_snv_tn", ["TP53"], None, [])):
+                        oncoprint_query("demo", "somatic_snv_tn", [Gene("TP53")], None, [])):
         assert bound_value(sql, params.values, "o.filter = ") == "PASS"
         assert bound_value(sql, params.values, "o.tumor_ad_alt >= ") == rules.SOMATIC_MIN_TUMOR_AD_ALT == 2
     assert criteria.describe()["quality"] == rules.SOMATIC_QUALITY_DEFINITION
@@ -237,7 +238,7 @@ def test_somatic_carriers_follow_the_platform_somatic_rule():
 
 def test_the_oncoprint_counts_the_same_cnv_types_as_the_carriers():
     # The ETL can write UNKNOWN for a germline CNV: neither tool counts it.
-    sql, params = oncoprint_query("demo", "germline_cnv", ["TP53"], None, [])
+    sql, params = oncoprint_query("demo", "germline_cnv", [Gene("TP53")], None, [])
     match = re.search(r"c\.type IN \(((?:%\(p\d+\)s(?:, )?)+)\)", sql)
     assert match and [params.values[n] for n in re.findall(r"%\((p\d+)\)s", match.group(1))] == ["GAIN", "LOSS",
                                                                                                  "CNLOH", "GAINLOH"]
@@ -267,7 +268,7 @@ def test_a_carrier_row_lists_cnv_types_but_not_snvs():
 
 
 def test_somatic_cnv_carriers_link_to_the_cnv_sub_tab_like_every_tool(fake_api, fake_sql, run):
-    echo_gene_search(fake_api)
+    echo_gene_lookup(fake_sql)
     fake_sql.on("cases_any_member", [{"cases": 1, "cases_any_member": 1, "patients": 1, "variants": 1}])
     fake_sql.on("variant_count", [{"case_id": 7, "patient_id": 70, "seq_id": 71, "task_id": 72, "variant_count": 1,
                                    "cnv_types": '["LOSS"]', "first_variant_id": 9}])
@@ -276,7 +277,7 @@ def test_somatic_cnv_carriers_link_to_the_cnv_sub_tab_like_every_tool(fake_api, 
 
 
 def test_a_summary_cut_at_its_cap_is_flagged(fake_api, fake_sql, run):
-    echo_gene_search(fake_api)
+    echo_gene_lookup(fake_sql)
     fake_sql.on("cases_any_member", [{"cases": 1, "cases_any_member": 1, "patients": 1, "variants": 40}])
     fake_sql.on("SELECT cf.consequence", [{"consequence": f"c{i}", "variants": 1, "patients": 1} for i in range(31)])
     result = run(cohort_carriers("SCN1A", tenant="demo"))

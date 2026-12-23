@@ -8,7 +8,6 @@ caller's JWT, so a user only counts the cases they may see.
 """
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from typing import Any
 
 from fastmcp.tools import ToolResult
@@ -37,12 +36,12 @@ PHENOTYPES_MAX_LIMIT = 100
 _SUMMARY_WORKERS = 3
 
 
-def _resolve(api: RadiantApi, tenant: str | None, criteria: Criteria) -> tuple[str, Criteria]:
+def _resolve(api: RadiantApi, token: str, tenant: str | None, criteria: Criteria) -> tuple[str, Criteria]:
     tenant_code = resolve_tenant(api, tenant)
-    gene = resolve_gene(api, tenant_code, criteria.gene)
+    gene = resolve_gene(token, criteria.gene)
     if gene is None:
         raise not_found(not_found_message(criteria.gene))
-    return tenant_code, replace(criteria, gene=_sql.symbol(gene["symbol"]))
+    return tenant_code, criteria.on_gene(gene)
 
 
 def _link(tenant: str, criteria: Criteria, row: dict) -> str | None:
@@ -61,7 +60,7 @@ def _link(tenant: str, criteria: Criteria, row: dict) -> str | None:
 
 
 def _cohort_carriers(api: RadiantApi, token: str, criteria: Criteria, tenant: str | None, limit: int) -> ToolOutput:
-    tenant_code, criteria = _resolve(api, tenant, criteria)
+    tenant_code, criteria = _resolve(api, token, tenant, criteria)
     totals = _sql.first(_sql.run(token, *totals_query(tenant_code, criteria))) or {}
     carriers = []
     # One row past `limit` tells a cut list from a complete one of exactly `limit` rows.
@@ -106,7 +105,7 @@ def _cohort_carriers(api: RadiantApi, token: str, criteria: Criteria, tenant: st
 def _genotype_phenotype(
     api: RadiantApi, token: str, criteria: Criteria, hpo_term: str | None, tenant: str | None, limit: int,
 ) -> ToolOutput:
-    tenant_code, criteria = _resolve(api, tenant, criteria)
+    tenant_code, criteria = _resolve(api, token, tenant, criteria)
     totals = _sql.first(_sql.run(token, *totals_query(tenant_code, criteria))) or {}
     phenotyped = _sql.first(_sql.run(token, *phenotyped_patients_query(tenant_code, criteria))) or {}
     phenotypes, phenotypes_cut = _sql.cut(_sql.run(token, *phenotypes_query(tenant_code, criteria, limit + 1)), limit)
@@ -168,8 +167,8 @@ async def cohort_carriers(
     carry a variant in GENE" questions.
 
     Args:
-        gene: Official HGNC symbol (case-insensitive, e.g. ERBB2) or Ensembl gene
-            id; aliases (HER2, P53) are not resolved.
+        gene: Official HGNC symbol, current or previous (case-insensitive, e.g. ERBB2),
+            or Ensembl gene id; aliases (HER2, P53) are not resolved.
         data_type: germline_snv (default), germline_cnv, somatic_snv_tn or somatic_cnv.
             somatic_snv_tn reads the tumor-normal analyses only (tumor-only calls are mostly
             germline variants); somatic_cnv comes from the tumor-only CNV calling.
@@ -214,8 +213,8 @@ async def genotype_phenotype(
     ``portal_url``. Only observed (positive) phenotypes are counted.
 
     Args:
-        gene: Official HGNC symbol (case-insensitive) or Ensembl gene id; aliases
-            are not resolved.
+        gene: Official HGNC symbol, current or previous (case-insensitive), or Ensembl
+            gene id; aliases are not resolved.
         hpo_term: Optional HPO id (HP:0000000); find it with lookup_terms.
         data_type: germline_snv (default), germline_cnv, somatic_snv_tn or somatic_cnv.
             somatic_snv_tn reads the tumor-normal analyses only (tumor-only calls are mostly
