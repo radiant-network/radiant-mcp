@@ -7,7 +7,7 @@ aliases are left out (HER2, P53): they are not official names, and many are ambi
 
 from .. import sql as _sql
 from ..domain.genes import Gene
-from ..queries.genes import gene_lookup_query
+from ..queries.genes import gene_lookup_query, gene_names_query
 
 
 def resolve_gene(token: str, name: str) -> Gene | None:
@@ -29,6 +29,22 @@ def resolve_genes(token: str, names: list[str]) -> dict[str, Gene | None]:
         if gene.ensembl_gene_id == row["name"] and gene.hgnc_id == best.hgnc_id:
             found[row["name"]] = gene
     return {name: found.get(name.upper()) for name in names}
+
+
+def names_in_tables(token: str, names: list[str]) -> dict[str, list[str]]:
+    """Each of ``names`` that designates a gene, mapped to itself and every symbol of that gene.
+
+    For the portal filters that compare the symbol as the tables hold it: that of the VEP or
+    Ensembl release, which HGNC can have renamed since. An unknown name is left out.
+    """
+    genes = {name: gene for name, gene in resolve_genes(token, names).items() if gene}
+    ids = list(dict.fromkeys(gene.hgnc_id for gene in genes.values() if gene.hgnc_id))
+    symbols: dict[str, list[str]] = {}
+    if ids:
+        for row in _sql.run(token, *gene_names_query(ids)):
+            symbols.setdefault(row["hgnc_id"], []).append(row["name"])
+    return {name: list(dict.fromkeys([name, gene.symbol, *symbols.get(gene.hgnc_id, [])]))
+            for name, gene in genes.items()}
 
 
 def not_found_message(gene: str) -> str:

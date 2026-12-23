@@ -33,6 +33,22 @@ def gene_lookup_query(names: list[str]) -> tuple[str, _sql.Params]:
     ), p
 
 
+def gene_names_query(hgnc_ids: list[str]) -> tuple[str, _sql.Params]:
+    """Every name the tables can hold for ``hgnc_ids``: the current and previous symbols, and
+    the Ensembl name, which the lookup leaves out when several genes had it."""
+    p = _sql.Params()
+    shared = _sql.shared_db()
+    return (
+        f"SELECT l.hgnc_id, l.id AS name FROM {shared}.hgnc_gene_lookup l"
+        f" WHERE l.id_type = {p('symbol')} AND l.matched_by IN ({p.list(('current', 'previous'))})"
+        f" AND l.hgnc_id IN ({p.list(hgnc_ids)})"
+        " UNION"
+        f" SELECT g.hgnc_id, g.name FROM {shared}.ensembl_gene g"
+        f" WHERE g.name IS NOT NULL AND g.hgnc_id IN ({p.list(hgnc_ids)})"
+        " ORDER BY hgnc_id, name"
+    ), p
+
+
 def gene_queries(gene: Gene, tenant: str) -> dict[str, tuple[str, _sql.Params]]:
     shared, tenant_db = _sql.shared_db(), _sql.tenant_db(tenant)
     queries: dict[str, tuple[str, _sql.Params]] = {}

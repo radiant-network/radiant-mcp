@@ -33,7 +33,10 @@ or the Ensembl gene id. A previous official symbol works too (C1orf112 for
 FIRRM) when it belonged to a single gene, and the answer shows the current
 symbol. Other names are not recognised: the assistant is told
 to retry with the official one. Genes are matched on their HGNC identifier, so
-a renamed gene keeps all its variants, CNVs and gene panels.
+a renamed gene keeps all its variants, CNVs and gene panels. The gene filter of
+prioritize_snv and case_cnv searches the current and previous symbols of the
+gene; their rows show the symbol stored with the data (CENPJ for CPAP). There, a
+name that is not recognised is searched as written, with a warning.
 
 ## Case tables versus analyses
 

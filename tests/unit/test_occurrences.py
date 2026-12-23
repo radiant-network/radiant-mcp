@@ -1,6 +1,7 @@
 import pytest
-from conftest import PORTAL, serialized
+from conftest import PORTAL, known_genes, serialized
 
+from radiant_mcp import sql as _sql
 from radiant_mcp.tools.occurrences import FilterError, case_cnv, normalize_filters, normalize_sort, prioritize_snv
 
 KEY = {"case_id": 8, "seq_id": 21, "task_id": 3}
@@ -145,3 +146,68 @@ def test_an_unsortable_field_is_rejected_before_any_call(fake_api, run):
                                 sort=[{"field": "max_impact_score"}], tenant="demo"))
     assert "Cannot sort on 'max_impact_score'" in result["error"]["message"]
     assert fake_api.calls == []
+
+
+CPAP = {"symbol": "CPAP", "hgnc_id": "HGNC:17272", "ensembl_gene_id": "ENSG00000151849"}
+GENE_NAMES = "SELECT l.hgnc_id, l.id AS name"
+
+
+@pytest.fixture
+def renamed_gene(fake_api, fake_sql):
+    """CPAP was CENPJ, the symbol that the tables hold. BRCA1 has one symbol."""
+    known_genes(fake_sql, {"name": "CPAP", **CPAP}, {"name": "CENPJ", **CPAP}, {"name": "ENSG00000151849", **CPAP}, "BRCA1")
+    fake_sql.on(GENE_NAMES, [{"hgnc_id": "HGNC:17272", "name": n} for n in ("CENPJ", "CPAP")])
+    for kind in ("germline_snv", "germline_cnv"):
+        fake_api.on("occurrences", f"count_{kind}_occurrences", {"count": 0})
+        fake_api.on("occurrences", f"list_{kind}_occurrences", [])
+
+
+def _sent(fake_api, kind: str) -> list[dict]:
+    """The filters the portal received, the same for the count and the list."""
+    count = serialized(fake_api.kwargs(f"count_{kind}_occurrences")["count_body_with_sqon"])["sqon"]["content"]
+    assert count == serialized(fake_api.kwargs(f"list_{kind}_occurrences")["list_body_with_sqon"])["sqon"]["content"]
+    return [{"op": leaf["op"], **leaf["content"]} for leaf in count]
+
+
+@pytest.mark.parametrize("tool, kind", [(prioritize_snv, "germline_snv"), (case_cnv, "germline_cnv")])
+@pytest.mark.parametrize("op", ["in", "not-in"])
+@pytest.mark.parametrize("asked", ["CPAP", "CENPJ", "cpap", "ENSG00000151849"])
+def test_a_renamed_gene_is_filtered_under_all_its_symbols(renamed_gene, fake_api, run, tool, kind, op, asked):
+    result = run(tool(**KEY, tenant="radiant", filters=[{"field": "symbol", "op": op, "value": [asked]}]))
+    [leaf] = _sent(fake_api, kind)
+    assert leaf["op"] == op and {"CPAP", "CENPJ"} <= set(leaf["value"])
+    assert result["data"]["filters"] == [leaf] and not result.get("warnings")
+
+
+def test_all_genes_of_a_cnv_become_one_filter_per_gene(renamed_gene, fake_api, run):
+    # As one `all`, the CNV would need both CPAP and CENPJ, which are the same gene.
+    run(case_cnv(**KEY, tenant="radiant", filters=[{"field": "symbol", "op": "all", "value": ["CPAP", "BRCA1"]}]))
+    assert _sent(fake_api, "germline_cnv") == [
+        {"op": "in", "field": "symbol", "value": ["CPAP", "CENPJ"]},
+        {"op": "in", "field": "symbol", "value": ["BRCA1"]},
+    ]
+
+
+def test_an_unknown_gene_name_is_sent_as_written_with_a_warning(renamed_gene, fake_api, run):
+    # Y_RNA is not a value that the lookup accepts, but the portal does.
+    result = run(prioritize_snv(**KEY, tenant="radiant", filters={"symbol": ["CPAP", "HER2", "Y_RNA"]}))
+    assert _sent(fake_api, "germline_snv")[0]["value"] == ["CPAP", "CENPJ", "HER2", "Y_RNA"]
+    [warning] = result["warnings"]
+    assert "HER2, Y_RNA matched as written" in warning
+
+
+def test_a_failed_gene_lookup_keeps_the_typed_symbol_and_warns(renamed_gene, fake_api, fake_sql, run):
+    fake_sql.rules.insert(0, (GENE_NAMES, _sql.SqlError("boom", "query")))
+    result = run(case_cnv(**KEY, tenant="radiant", filters={"symbol": "CPAP"}))
+    assert result["ok"] and _sent(fake_api, "germline_cnv")[0]["value"] == ["CPAP"]
+    assert "a renamed gene can be missed" in result["warnings"][0]
+
+
+def test_an_expired_token_in_the_gene_lookup_fails_the_tool(renamed_gene, fake_api, fake_sql, run):
+    fake_sql.rules.insert(0, (GENE_NAMES, _sql.SqlError("Authentication expired", "expired")))
+    assert run(case_cnv(**KEY, tenant="radiant", filters={"symbol": "CPAP"}))["error"]["code"] == "auth_required"
+
+
+def test_no_gene_lookup_without_a_symbol_filter(renamed_gene, fake_sql, run):
+    run(case_cnv(**KEY, tenant="radiant", filters={"type": "LOSS"}))
+    assert fake_sql.gene_lookups == [] and fake_sql.queries == []

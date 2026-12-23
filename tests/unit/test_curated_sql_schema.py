@@ -55,6 +55,7 @@ def _queries():
     yield "hits.somatic_snv[first hits]", hits.somatic_snv_query(TENANT_SQL_DB, SNV_KEY, GENES, ["3", "7"])
     yield "hits.somatic_cnv", hits.somatic_cnv_query(TENANT_SQL_DB, CNV_KEY, GENES)
     yield "genes.gene_lookup", genes.gene_lookup_query(["TP53", "ENSG00000141510"])
+    yield "genes.gene_names", genes.gene_names_query(["HGNC:11998", "HGNC:1100"])
     for name, query in genes.gene_queries(GENES[0], TENANT).items():
         yield f"genes.{name}", query
     for c in _criteria():

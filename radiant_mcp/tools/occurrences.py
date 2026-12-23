@@ -12,12 +12,14 @@ from typing import Any
 from fastmcp.tools import ToolResult
 
 from .. import portal_api as _api
+from .. import sql as _sql
 from ..api_fields import OCCURRENCE_SORT_FIELDS
 from ..domain.data_types import CASE_CNV_DATA_TYPES, CASE_SNV_DATA_TYPES, CaseCnvDataType, CaseSnvDataType
 from ..enums import canonical_values
 from ..portal_api import RadiantApi, clamp, resolve_tenant
 from ..portal_links import occurrence_url, variant_url, with_url
-from ..results import ToolOutput, error, ok, respond
+from ..results import ToolOutput, describe, error, ok, respond
+from ..services.genes import names_in_tables
 
 MAX_LIMIT = 100
 # SQON leaf operators accepted by the backend (types/filter.go, sqonToFilter).
@@ -111,6 +113,45 @@ def normalize_sort(sort: Sort, sortable: tuple[str, ...] | None = None) -> list[
     return out
 
 
+def _is_gene_name(value: Any) -> bool:
+    try:
+        _sql.symbol(value)
+    except _sql.InvalidInput:
+        return False
+    return True
+
+
+def _with_every_gene_name(token: str, filters: list[dict], is_snv: bool) -> tuple[list[dict], list[str]]:
+    """``filters`` with each gene under all its symbols, and the warnings.
+
+    The portal compares ``symbol`` with the one the tables hold: a gene renamed since would
+    match nothing, with a count of 0 and no error.
+    """
+    # The portal has no `all` on the SNV symbol, which is not an array: left as it is.
+    operators = _SET_OPERATORS if is_snv else (*_SET_OPERATORS, "all")
+    asked = [v for f in filters if f["field"] == "symbol" and f["op"] in operators for v in f["value"]]
+    if not asked:
+        return filters, []
+    try:
+        names = names_in_tables(token, [v for v in dict.fromkeys(asked) if _is_gene_name(v)])
+    except _sql.SqlError as exc:
+        return filters, [f"symbol: matched as written only, a renamed gene can be missed ({describe(exc)})"]
+    out = []
+    for f in filters:
+        if f["field"] != "symbol" or f["op"] not in operators:
+            out.append(f)
+        elif f["op"] == "all":
+            # Every gene, each under any of its symbols: one `in` per gene.
+            out += [{**f, "op": "in", "value": names.get(v, [v])} for v in f["value"]]
+        else:
+            out.append({**f, "value": list(dict.fromkeys(n for v in f["value"] for n in names.get(v, [v])))})
+    unknown = [str(v) for v in dict.fromkeys(asked) if v not in names]
+    if unknown:
+        return out, [f"symbol: {', '.join(unknown)} matched as written only, not a known gene name. Use the official "
+                     "HGNC symbol (e.g. ERBB2, not HER2)."]
+    return out, []
+
+
 def _sqon(filters: list[dict]):
     from radiant_python.models import LeafContent, Sqon, SqonContent
 
@@ -123,7 +164,7 @@ def _sqon(filters: list[dict]):
 
 def _list_occurrences(
     api: RadiantApi,
-    _token: str,
+    token: str,
     data_type: str,
     case_id: int,
     seq_id: int,
@@ -141,6 +182,7 @@ def _list_occurrences(
 
     kind = _KINDS[data_type]
     keys = {"tenant": tenant_code, "case_id": case_id, "seq_id": seq_id, "task_id": task_id}
+    filters, warnings = _with_every_gene_name(token, filters, kind.is_snv)
     sqon = _sqon(filters)
     count = api.call("occurrences", kind.count_operation, **keys, count_body_with_sqon=CountBodyWithSqon(sqon=sqon))
     body = ListBodyWithSqon(
@@ -174,6 +216,7 @@ def _list_occurrences(
     more = (total or 0) - offset - len(rows)
     return ok(
         result,
+        warnings=warnings,
         truncated=f"{more} more occurrences: add filters, sort on what matters, or page with `offset`."
         if more > 0 else None,
         portal_url=occurrence_url(tenant_code, case_id, seq_id, data_type, task_id=task_id),
@@ -244,7 +287,9 @@ async def prioritize_snv(
             in (default), not-in, <, >, <=, >=, between ([min, max]), all
             (array contains all). One such object alone is accepted too.
             Shorthand: ``{"field": value_or_list}``.
-            Useful fields, any data type: symbol, vep_impact
+            Useful fields, any data type: symbol (official, current or
+            previous, or Ensembl gene id: a renamed gene is searched under all
+            its symbols, and the rows show the one stored), vep_impact
             (HIGH/MODERATE/LOW/MODIFIER), consequence, clinvar (Pathogenic,
             Likely_pathogenic, ...), gnomad_af, topmed_af,
             thousand_genome_af, germline_pf_wgs, filter,
@@ -309,7 +354,7 @@ async def case_cnv(
         data_type: germline_cnv (default) or somatic_cnv.
         filters: Same syntax as ``prioritize_snv``. Useful fields: type
             (GAIN, LOSS, CNLOH, GAINLOH), symbol (genes overlapped; ``in``
-            matches any), chromosome, start, end, length, cn, filter (PASS),
+            matches any; as in ``prioritize_snv``), chromosome, start, end, length, cn, filter (PASS),
             quality, nb_genes, cytoband, hpo_gene_panel, omim_gene_panel,
             tenant_gene_panel (panel codes, from ``gene_info``), gnomad_af,
             gnomad_sf, gnomad_sc, gnomad_ac, gnomad_sn. The gnomAD fields
